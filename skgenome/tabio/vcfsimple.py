@@ -13,6 +13,9 @@ import pandas as pd
 from . import vcfspan
 from .util import as_text_handle
 
+#: The range of the int64 coordinate column; an END outside it is no position.
+_INT64 = np.iinfo(np.int64)
+
 
 # TODO save VCF header (as string, the whole text block) in meta{header=}
 def read_vcf_simple(infile):
@@ -59,7 +62,6 @@ def read_vcf_simple(infile):
         )
     # ENH: do things with filter, info
     table["start"] -= 1
-    table["end"] = table["info"].apply(parse_end_from_info)
     set_ends(table)
     logging.info("Loaded %d plain records", len(table))
     return table
@@ -93,21 +95,38 @@ def read_vcf_sites(infile):
         dtype=dtypes,
     )
     table["start"] -= 1
-    table["end"] = table["info"].apply(parse_end_from_info)
     set_ends(table)
     del table["info"]
     logging.info("Loaded %d plain records", len(table))
     return table
 
 
+def _info_field(info, key):
+    """The text of the INFO field keyed exactly `key`, or None if absent.
+
+    Only a field keyed exactly `key` counts.  Keys merely ending in the same
+    characters are other fields entirely: CIEND, the confidence interval
+    around END, is standard on imprecise structural variants.  A key with no
+    value, as a flag is written, yields the empty string.
+    """
+    for field in info.split(";"):
+        name, _, value = field.partition("=")
+        if name == key:
+            return value
+    return None
+
+
 def parse_end_from_info(info):
     """Parse the END position, if present, from an INFO field.
 
-    Only a field keyed exactly "END" counts.  Keys merely ending in those
-    characters are other fields entirely: CIEND, the confidence interval
-    around END, is standard on imprecise structural variants.  Return -1
-    where the record declares no usable END: it loses the maximum `set_ends`
-    takes, leaving the record's span to its other terms.
+    Return -1 where the record declares no END, including one spelled `.` or
+    given no value at all: it loses the maximum `set_ends` takes, leaving the
+    record's span to its other terms.  Return None where the record declares
+    an END that is not an integer coordinate -- text, a decimal, or a number
+    beyond the int64 coordinate column -- so that `set_ends` can report it
+    before treating it the same way.  htslib also discards such a value and
+    keeps the record; failing the whole file over one record would refuse
+    exactly the files these readers exist to read.
 
     The INFO header is not consulted.  END is a reserved key, fixed by the
     spec at Number=1, Type=Integer, so its type is knowable from the key
@@ -117,11 +136,14 @@ def parse_end_from_info(info):
     divergence is deliberate: reading what a careless writer meant, on
     files htslib will not, is the reason these readers exist.
     """
-    for field in info.split(";"):
-        key, _, value = field.partition("=")
-        if key == "END" and value not in ("", "."):
-            return int(value)
-    return -1
+    value = _info_field(info, "END")
+    if value in (None, "", "."):
+        return -1
+    try:
+        end = int(value)
+    except ValueError:
+        return None
+    return end if _INT64.min <= end <= _INT64.max else None
 
 
 def svlen_span_from_info(alt, info):
@@ -131,19 +153,22 @@ def svlen_span_from_info(alt, info):
     same reason, and deciding which alleles SVLEN may speak for in the one
     place both reader families share.
     """
-    for field in info.split(";"):
-        key, _, value = field.partition("=")
-        if key == "SVLEN":
-            return vcfspan.svlen_span(alt.split(","), value.split(","))
-    return 0
+    value = _info_field(info, "SVLEN")
+    if value is None:
+        return 0
+    return vcfspan.svlen_span(alt.split(","), value.split(","))
 
 
 def parse_qual(qual):
-    """Parse a QUAL value as a number or NaN."""
-    # ENH: only appy na_filter to this column
-    if qual == ".":
+    """Parse a QUAL value as a number, or NaN where it states none.
+
+    Besides `.`, the missing marker, any text that is not a number is read
+    as missing rather than failing the whole file, as an unusable END is.
+    """
+    try:
+        return float(qual)
+    except ValueError:
         return np.nan
-    return float(qual)
 
 
 def set_ends(table) -> None:
@@ -158,36 +183,35 @@ def set_ends(table) -> None:
 
     Taking the maximum settles the malformed cases without a branch for each.
     A record declaring no END carries the -1 sentinel, which loses to the
-    reference allele; so does an END below the record's own POS, which states
-    no span at all and which `read` could not repair even in principle, since
-    for VCF an end below the start impugns the declaration rather than the
-    orientation.  Only the warning below distinguishes that case, because a
-    reader is entitled to know a declared value was unusable.
+    reference allele.  Two kinds of declared END are discarded the same way:
+    one that is not an integer coordinate, as `parse_end_from_info` defines
+    it, and one below the record's own POS, which states no span and which
+    `read` could not repair even in principle, since for VCF an end below the
+    start impugns the declaration rather than the orientation.  Only the
+    warnings below distinguish those cases, because a reader is entitled to
+    know a declared value was unusable.
 
     An END shorter than the reference allele is not warned about: htslib is
     silent there too, and the maximum exists precisely so that such a record
     reads sensibly rather than exceptionally.
 
-    Reads the 'start', 'ref', 'alt' and 'info' columns and rewrites 'end'.
+    Reads the 'start', 'ref', 'alt' and 'info' columns and writes 'end'.
     """
-    declared = table.end != -1
-    backwards = declared & (table.end <= table.start)
-    if backwards.any():
-        first = int(backwards.to_numpy().argmax())
-        # POS and END as the file spells them, 1-based: `start` has already
-        # been shifted by the time this runs, and `_describe_row`'s 0-based
-        # rendering would name a coordinate absent from the user's own VCF.
-        logging.warning(
-            "Discarding INFO/END in %d of %d records for declaring an end "
-            "below the record's own POS, first %s:%d with END=%d; using the "
-            "record's own span instead",
-            int(backwards.sum()),
-            len(table),
-            table.chromosome.iat[first],
-            int(table.start.iat[first]) + 1,
-            int(table.end.iat[first]),
-        )
+    # Nullable, because a Series of ints and None would be inferred as
+    # float64, rounding any END beyond 2**53 before it could be checked.
+    declared_ends = pd.array(
+        [parse_end_from_info(info) for info in table["info"]], dtype="Int64"
+    )
+    unparseable = declared_ends.isna()
+    _warn_discarded_ends(
+        table, unparseable, "a value that is not an integer coordinate"
+    )
+    ends = declared_ends.to_numpy(dtype=np.int64, na_value=-1)
     starts = table.start.to_numpy()
+    backwards = (ends != -1) & (ends <= starts)
+    _warn_discarded_ends(
+        table, backwards, "declaring an end below the record's own POS"
+    )
     reach = starts + table.ref.str.len().to_numpy(dtype=int)
     # One vectorized pass decides whether any row needs the per-row parse.
     # The test is for a symbolic allele rather than for SVLEN itself: only a
@@ -206,4 +230,24 @@ def set_ends(table) -> None:
             count=len(table),
         )
         reach = np.maximum(reach, starts + spans)
-    table["end"] = np.maximum(table.end.to_numpy(), reach)
+    table["end"] = np.maximum(ends, reach)
+
+
+def _warn_discarded_ends(table, discarded, reason) -> None:
+    """Report the records whose declared INFO/END `set_ends` discards."""
+    if not discarded.any():
+        return
+    first = int(discarded.argmax())
+    # POS and END as the file spells them, 1-based: `start` has already been
+    # shifted by the time this runs, and `_describe_row`'s 0-based rendering
+    # would name a coordinate absent from the user's own VCF.
+    logging.warning(
+        "Discarding INFO/END in %d of %d records for %s, first %s:%d with "
+        "END=%s; using the record's own span instead",
+        int(discarded.sum()),
+        len(table),
+        reason,
+        table.chromosome.iat[first],
+        int(table.start.iat[first]) + 1,
+        _info_field(table["info"].iat[first], "END"),
+    )

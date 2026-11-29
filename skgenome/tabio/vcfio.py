@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import collections
 import logging
+import math
 import os
 from itertools import chain
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import numpy as np
 import pandas as pd
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
         VariantRecordSample,
     )
 
+_D = TypeVar("_D")
 
 # Strelka reports per-base counts (tier1, tier2) instead of GT/AD (#943)
 _STRELKA_TIER1_FIELD = {"A": "AU", "C": "CU", "G": "GU", "T": "TU"}
@@ -297,8 +299,10 @@ def _parse_records(
     """
     cnt_reject = 0  # For logging
     # Hoisted: htslib admits an undeclared INFO key mid-parse, so asking the
-    # header per record costs more than the lookup it would save.
+    # header per record costs more than the lookup it would save -- and for
+    # SOMATIC, only the header as opened says whether the file declared it.
     has_svlen = "SVLEN" in records.header.info
+    somatic_declared = "SOMATIC" in records.header.info
     for record in records:
         if (
             skip_reject
@@ -338,7 +342,13 @@ def _parse_records(
                 alt_count = 0
                 zygosity = 0.0
 
-        is_som = "SOMATIC" in record.info and bool(record.info.get("SOMATIC"))
+        # SOMATIC is a flag, set by presence alone, and htslib reads a bare
+        # key the header never declared as a string with the value None. A
+        # declared key keeps its value, so a file that types it as an integer
+        # can still write SOMATIC=0.
+        is_som = "SOMATIC" in record.info and (
+            not somatic_declared or bool(record.info["SOMATIC"])
+        )
         # Split multiallelics?
         # XXX Ensure sample genotypes are handled properly
         start = record.start
@@ -387,9 +397,10 @@ def _extract_genotype(
 def _get_depth(sample: VariantRecordSample, record: VariantRecord) -> int | float:
     """Get the total read depth at a sample's locus."""
     if "DP" in sample:
-        return sample["DP"]  # type: ignore[no-any-return]
-    if "AD" in sample and isinstance(sample["AD"], tuple):
-        return _safesum(sample["AD"])
+        return _format_value(sample, "DP")  # type: ignore[no-any-return]
+    allele_depths = _format_value(sample, "AD", per_allele=True)
+    if isinstance(allele_depths, tuple):
+        return _safesum(allele_depths)
     # SV or not called, probably -- _info_scalar yields NaN for those too
     return _info_scalar(record, "DP", np.nan)
 
@@ -446,24 +457,33 @@ def _zygosity_from_freq(alt_freq: float) -> float:
 
 def _get_alt_count(sample: VariantRecordSample, record: VariantRecord) -> int | float:
     """Get the alternative allele count from a sample in a VCF record."""
-    if sample.get("AD") not in (None, (None,)):
+    allele_depths = _format_value(sample, "AD", per_allele=True)
+    if allele_depths not in (None, (None,)):
         # GATK and other callers: (ref depth, alt depth)
-        if isinstance(sample["AD"], tuple):
+        if isinstance(allele_depths, tuple):
             # Ensure we have alternative alleles and thus two AD values
             # ref only calls in GATK can be missing these
             # 1       49515   .       G       .       50.80   .       AN=2;DP=34;MQ=40.01  GT:AD:DP:MMQ  0/0:34:34:.
-            alt_count = sample["AD"][1] if len(sample["AD"]) > 1 else 0.0
-        # VarScan
+            alt_count = allele_depths[1] if len(allele_depths) > 1 else 0.0
+        # VarScan declares AD as Number=1 and writes the alt depth alone
         else:
-            alt_count = sample["AD"]
-    elif sample.get("CLCAD2") not in (None, (None,)):
-        # Qiagen CLC Genomics Server -- similar to GATK's AD
-        alt_count = sample["CLCAD2"][1]
+            alt_count = allele_depths
+    elif (clc_depths := _format_value(sample, "CLCAD2", per_allele=True)) not in (
+        None,
+        (None,),
+    ):
+        # Qiagen CLC Genomics Server -- (ref depth, alt depth) like GATK's AD,
+        # and likewise a lone value is the reference depth of a ref-only call
+        if isinstance(clc_depths, tuple) and len(clc_depths) > 1:
+            alt_count = clc_depths[1]
+        else:
+            alt_count = 0.0
     elif "AO" in sample:
-        if isinstance(sample["AO"], tuple):
-            alt_count = _safesum(sample["AO"])
-        elif sample["AO"]:
-            alt_count = sample["AO"]
+        alt_obs = _format_value(sample, "AO")
+        if isinstance(alt_obs, tuple):
+            alt_count = _safesum(alt_obs)
+        elif alt_obs:
+            alt_count = alt_obs
         else:
             alt_count = 0.0
     else:
@@ -484,7 +504,7 @@ def _strelka_alt_count(
         return np.nan
     field = _STRELKA_TIER1_FIELD.get(record.alts[0].upper())
     if field is not None and field in sample:
-        value = sample[field]
+        value = _format_value(sample, field)
         # tier-1 count is the first of the (tier1, tier2) pair
         return value[0] if isinstance(value, tuple) else value  # type: ignore[no-any-return]
     return np.nan
@@ -497,7 +517,7 @@ def _info_scalar(record: VariantRecord, key: str, default: int | float) -> int |
     pysam yields a tuple for any Number=A/R/G/. field, None for a '.' missing
     value, and -- for a key the header never declares, which htslib admits
     with a warning as Type=String -- a string. Reduce each of those to the one
-    number this module reads.
+    number this module reads; see `_as_number` for what counts as one.
     """
     # NB: `in` tolerates a key the header never declares; `.get` raises
     # ValueError('Invalid header') for it rather than returning the default
@@ -507,13 +527,54 @@ def _info_scalar(record: VariantRecord, key: str, default: int | float) -> int |
     if isinstance(value, tuple):
         # One value per ALT, but a row carries one per record: take the first
         value = value[0] if value else None
+    return _as_number(value, default)
+
+
+def _format_value(
+    sample: VariantRecordSample, key: str, *, per_allele: bool = False
+) -> Any:
+    """Get a sample's FORMAT value with the types its header should have given.
+
+    A key the header never declares arrives as text, including the '.'
+    missing marker, and as a tuple of text where it holds several values;
+    a declared one arrives as a number, or None where missing. Reduce the
+    former to the latter, value by value, so that each caller's own tests
+    for a missing value and its own indexing -- the second of AD, the first
+    of Strelka's tiers, the sum of AO -- apply to both alike.
+
+    With `per_allele`, for a key holding one value per allele (Number=R),
+    a lone undeclared value is returned as the one-element tuple that
+    declaration would have produced: it is the reference allele's value,
+    and as a bare number it would be mistaken for a single-valued field.
+
+    Unlike `record.info`, `sample.get` returns None for an absent key
+    whether or not the header declares it, so no `in` guard is needed.
+    """
+    value = sample.get(key)
+    if isinstance(value, tuple):
+        return tuple(_as_number(v, None) for v in value)
+    if per_allele and isinstance(value, str):
+        return (_as_number(value, None),)
+    return _as_number(value, None)
+
+
+def _as_number(value: object, default: _D) -> int | float | _D:
+    """Reduce one INFO or FORMAT value to a finite number, or `default`.
+
+    Text is parsed, and text that is not a number is missing, as htslib
+    treats a declared numeric field it cannot parse. A non-finite value is
+    missing too: no depth, count or frequency is infinite or NaN, and
+    passing one on fails in `round()` or fabricates an allele frequency.
+    """
     # Coerce only strings; widening a declared integer would widen the column
     if isinstance(value, str):
         try:
-            return float(value)
+            value = float(value)
         except ValueError:
             return default
-    return default if value is None else value
+    if isinstance(value, (int, float)) and math.isfinite(value):
+        return value
+    return default
 
 
 def _info_values(record: VariantRecord, key: str) -> tuple[object, ...]:
@@ -532,7 +593,7 @@ def _info_values(record: VariantRecord, key: str) -> tuple[object, ...]:
     return value if isinstance(value, tuple) else (value,)
 
 
-def _safesum(tup: tuple[None] | tuple[int, int] | tuple[int]) -> int:
+def _safesum(tup: tuple[int | float | None, ...]) -> int | float:
     return sum(filter(None, tup))
 
 

@@ -207,6 +207,19 @@ the alternate-allele frequency. A partial call keeps its called allele: ``0/.``
 (no alternate observed) is homozygous reference, while ``1/.`` retains the
 alternate allele and is treated as heterozygous.
 
+Read depths and allele counts come from each sample's ``DP``, ``AD``, ``AO``
+and similar FORMAT fields, or from INFO ``DP`` and ``AF`` in a VCF without
+samples. A depth or count field the header does not declare is read as if it
+were declared: as a number, with a lone ``AD`` or ``CLCAD2`` value taken as the
+reference depth of a reference-only call. A ``SOMATIC`` flag the header does
+not declare still marks its record as somatic, which excludes it from the SNVs
+used for B-allele frequencies. A value that is not a finite number --
+unparseable text, ``nan`` or ``inf`` -- is treated as missing, as ``.`` is,
+rather than failing the whole file. Likewise, the ``vcf-simple`` and
+``vcf-sites`` readers treat an unparseable ``QUAL`` as missing, and discard an
+``INFO/END`` that is not an integer coordinate, with a warning, using the
+record's own span instead.
+
 
 .. _cnxformat:
 
