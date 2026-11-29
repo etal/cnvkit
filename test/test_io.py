@@ -11,6 +11,7 @@ import threading
 import unittest
 from io import StringIO
 
+import pandas as pd
 import pysam
 from conftest import gzipped, linecount
 
@@ -865,8 +866,10 @@ class IOTests(unittest.TestCase):
         htslib declines to type an undeclared key ("assuming Type=String")
         and reports the reference footprint, while the text readers parse
         the value out of the raw INFO string and take it. That divergence
-        is deliberate and pinned rather than removed: it is the only END
-        input class where the three readers disagree.
+        is deliberate and pinned rather than removed. Two narrower ones
+        remain for a declared END: htslib reads a decimal such as 900.0 and
+        discards a value beyond its 32-bit range, while the text readers
+        discard the first and keep the second.
         """
         vcf_text = (
             "##fileformat=VCFv4.2\n"
@@ -884,6 +887,58 @@ class IOTests(unittest.TestCase):
                 dframe = tabio.read(tmp.name, fmt).data
                 self.assertEqual(list(dframe.start), [499], fmt)
                 self.assertEqual(list(dframe.end), [900], fmt)
+
+    def test_read_vcf_unusable_end_keeps_the_record(self):
+        """An END that is not an integer coordinate is discarded, not fatal.
+
+        The text readers called int() on whatever followed END=, so one
+        record declaring END=abc failed the whole file, where htslib
+        discards that one value and keeps the record. A value too large for
+        the coordinate column is the same case: it read into an object
+        column rather than failing. Each such record now falls back to its
+        own span, which all three readers agree on, and the text readers
+        say so once. The second record's QUAL is unreadable too, and is
+        missing rather than fatal, as '.' always was.
+        """
+        vcf_text = (
+            "##fileformat=VCFv4.2\n"
+            "##contig=<ID=chr1,length=100000>\n"
+            '##INFO=<ID=END,Number=1,Type=Integer,Description="End position">\n'
+            "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+            "chr1\t100\t.\tA\tG\t50\tPASS\tEND=abc\n"
+            "chr1\t200\t.\tA\tG\tabc\tPASS\tEND=300\n"
+            "chr1\t300\t.\tA\tG\t50\tPASS\tEND=99999999999999999999999\n"
+        )
+        with tempfile.NamedTemporaryFile(mode="w+t", suffix=".vcf") as tmp:
+            tmp.write(vcf_text)
+            tmp.flush()
+            for fmt in ("vcf", "vcf-simple", "vcf-sites"):
+                dframe = tabio.read(tmp.name, fmt).data
+                self.assertEqual(list(dframe.start), [99, 199, 299], fmt)
+                self.assertEqual(list(dframe.end), [100, 300, 300], fmt)
+                self.assertEqual(dframe.end.dtype.kind, "i", fmt)
+            for fmt in ("vcf-simple", "vcf-sites"):
+                with self.assertLogs(level="WARNING") as cm:
+                    dframe = tabio.read(tmp.name, fmt).data
+                self.assertTrue(math.isnan(dframe.qual.iat[1]), fmt)
+                message = " ".join(cm.output)
+                self.assertIn("in 2 of 3 records", message)
+                self.assertIn("chr1:100 with END=abc", message)
+        # Text readers only, since the pysam reader does not read an END
+        # beyond 32 bits. An END past 2**53 must survive exactly: the END=abc
+        # row's missing value is what would make a plain column float64.
+        vcf_text = (
+            "##fileformat=VCFv4.2\n"
+            "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+            "chr1\t100\t.\tA\tG\t50\tPASS\tEND=9007199254740993\n"
+            "chr1\t200\t.\tA\tG\t50\tPASS\tEND=abc\n"
+        )
+        with tempfile.NamedTemporaryFile(mode="w+t", suffix=".vcf") as tmp:
+            tmp.write(vcf_text)
+            tmp.flush()
+            for fmt in ("vcf-simple", "vcf-sites"):
+                dframe = tabio.read(tmp.name, fmt).data
+                self.assertEqual(list(dframe.end), [9007199254740993, 200], fmt)
 
     def test_read_vcf_sites_only(self):
         """Read a sites-only VCF, where depth and frequency come from INFO.
@@ -952,6 +1007,140 @@ class IOTests(unittest.TestCase):
                     "i" if isinstance(depth, int) else "f",
                     label,
                 )
+
+    def test_read_vcf_nonfinite_info_value_is_missing(self):
+        """A NaN or infinite INFO depth or frequency is read as missing.
+
+        A sites-only record's alt count is round(AF * DP), which raised on
+        a non-finite operand and so failed the whole read. htslib already
+        reads a declared DP=abc as missing; a non-finite value now joins it,
+        whether declared Float or undeclared text, so each row below reads
+        as if that field were absent.
+        """
+        header = "##fileformat=VCFv4.2\n##contig=<ID=chr1,length=100000>\n"
+        declarations = (
+            '##INFO=<ID=DP,Number=1,Type=Float,Description="Depth">\n'
+            '##INFO=<ID=AF,Number=1,Type=Float,Description="Frequency">\n'
+        )
+        columns = "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+        for decl in (declarations, ""):
+            records = "".join(
+                f"chr1\t{pos}\t.\tA\tG\t50\tPASS\t{info}\n"
+                for pos, info in (
+                    (100, "DP=nan;AF=0.5"),
+                    (200, "DP=inf;AF=0.5"),
+                    (300, "DP=100;AF=nan"),
+                    (400, "DP=100;AF=-inf"),
+                    (500, "DP=40;AF=0.5"),
+                )
+            )
+            with tempfile.NamedTemporaryFile(mode="w+t", suffix=".vcf") as tmp:
+                tmp.write(header + decl + columns + records)
+                tmp.flush()
+                varr = tabio.read(tmp.name, "vcf")
+            label = "declared" if decl else "undeclared"
+            self.assertEqual(list(varr["depth"]), [0, 0, 100, 100, 40], label)
+            self.assertEqual(list(varr["alt_count"]), [0, 0, 0, 0, 20], label)
+            self.assertEqual(list(varr["zygosity"]), [0.5, 0.5, 0.0, 0.0, 0.5], label)
+
+    def test_read_vcf_undeclared_format_values_are_numbers(self):
+        """Undeclared FORMAT depths and counts read as the declared ones do.
+
+        htslib types a FORMAT key the header never declares as a string, so
+        the depth and alt-count columns filled with text, and an undeclared
+        multi-valued AD -- a tuple of strings -- failed the whole read in
+        the sum that derives depth from it. The same records read under a
+        header declaring every key must give the same numbers, '.' missing
+        values included. A lone AD or CLCAD2 is the reference depth of a
+        ref-only call, as the reserved Number=R declaration makes it, and
+        not an alternate depth.
+        """
+        header = (
+            "##fileformat=VCFv4.2\n"
+            "##contig=<ID=chr1,length=100000>\n"
+            '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n'
+        )
+        declarations = (
+            '##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Depth">\n'
+            '##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Depths">\n'
+            '##FORMAT=<ID=AO,Number=A,Type=Integer,Description="Alt obs">\n'
+            '##FORMAT=<ID=CLCAD2,Number=R,Type=Integer,Description="CLC AD">\n'
+        ) + "".join(
+            f'##FORMAT=<ID={base}U,Number=2,Type=Integer,Description="Tiers">\n'
+            for base in "ACGT"
+        )
+        columns = "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n"
+        records = "".join(
+            f"chr1\t{pos}\t.\tA\t{alt}\t50\tPASS\t.\t{fmt}\t{values}\n"
+            for pos, alt, fmt, values in (
+                (100, "G", "GT:DP", "0/1:34"),
+                (200, "G", "GT:AD", "0/1:20,10"),
+                (300, "G", "GT:AD:DP", "0/1:20,10:30"),
+                (400, "G", "GT:AO:DP", "0/1:7:20"),
+                (500, "G", "GT:CLCAD2:DP", "0/1:12,8:20"),
+                (600, "G", "GT:AD:DP", "0/1:.:."),
+                (700, "G", "GT:AD:DP", "0/0:34:34"),
+                (800, "G", "GT:AD", "0/0:34"),
+                (900, "G", "GT:CLCAD2:DP", "0/0:12:20"),
+                (1000, "G,T", "GT:AO:DP", "0/1:7,3:20"),
+                (1100, "G", "DP:AU:CU:GU:TU", "20:10,11:0,0:5,6:0,0"),
+            )
+        )
+        frames = {}
+        for label, decl in (("declared", declarations), ("undeclared", "")):
+            with tempfile.NamedTemporaryFile(mode="w+t", suffix=".vcf") as tmp:
+                tmp.write(header + decl + columns + records)
+                tmp.flush()
+                frames[label] = tabio.read(tmp.name, "vcf").data
+        undeclared = frames["undeclared"]
+        self.assertEqual(
+            list(undeclared["depth"]), [34, 30, 30, 20, 20, 0, 34, 34, 20, 20, 20, 20]
+        )
+        self.assertEqual(
+            list(undeclared["alt_count"]), [0, 10, 10, 7, 8, 0, 0, 0, 0, 10, 10, 5]
+        )
+        for column in ("depth", "alt_count", "alt_freq"):
+            self.assertEqual(undeclared[column].dtype.kind, "f", column)
+        pd.testing.assert_frame_equal(undeclared, frames["declared"], check_dtype=False)
+
+    def test_read_vcf_undeclared_somatic_flag(self):
+        """A bare SOMATIC the header never declares marks the record somatic.
+
+        htslib reads an undeclared key as a string with the value None, and
+        the reader tested that value rather than the key's presence, which
+        is what a flag means, so the skip_somatic filter kept them. A
+        declared key keeps its value: a file typing SOMATIC as an integer
+        can still write SOMATIC=0, and that record stays germline.
+        """
+        columns = "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+        header = "##fileformat=VCFv4.2\n##contig=<ID=chr1,length=100000>\n"
+        for label, decl, infos, somatic in (
+            ("undeclared", "", ("SOMATIC", "DP=10"), [True, False]),
+            (
+                "declared Flag",
+                '##INFO=<ID=SOMATIC,Number=0,Type=Flag,Description="S">\n',
+                ("SOMATIC", "DP=10"),
+                [True, False],
+            ),
+            (
+                "declared Integer",
+                '##INFO=<ID=SOMATIC,Number=1,Type=Integer,Description="S">\n',
+                ("SOMATIC=1", "SOMATIC=0"),
+                [True, False],
+            ),
+        ):
+            records = "".join(
+                f"chr1\t{pos}\t.\tA\tG\t50\tPASS\t{info}\n"
+                for pos, info in zip((100, 200), infos, strict=True)
+            )
+            with tempfile.NamedTemporaryFile(mode="w+t", suffix=".vcf") as tmp:
+                tmp.write(header + decl + columns + records)
+                tmp.flush()
+                self.assertEqual(
+                    list(tabio.read(tmp.name, "vcf")["somatic"]), somatic, label
+                )
+                kept = tabio.read(tmp.name, "vcf", skip_somatic=True)
+                self.assertEqual(list(kept.start), [199], label)
 
     def test_read_vcf_strelka(self):
         """Read a Strelka somatic-SNV VCF, which has no GT FORMAT field.
