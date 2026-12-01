@@ -775,3 +775,73 @@ class AnalysisTests(unittest.TestCase):
             self.assertAlmostEqual(plo, 2.1)
         finally:
             os.unlink(tmp_path)
+
+    def test_purity_baf_scoring_recovers_purity(self):
+        """BAF KDE in do_purity matches minor-allele expected BAFs (<= 0.5)."""
+        # Diploid tumor at purity=0.8 with CN=1 (0+1), CN=2 (1+1), CN=2 (0+2 LOH).
+        # Linear ratios: CN=1 -> 0.6, CN=2 -> 1.0.
+        # Minor BAFs: CN=1 -> 0.2/1.2, CN=2(1+1) -> 0.5, CN=2(0+2) -> 0.1.
+        seg_rows = [
+            ("chr1", 0, 1000, "g1", np.log2(0.6), 100, 100.0),
+            ("chr1", 1000, 2000, "g2", np.log2(0.6), 100, 100.0),
+            ("chr1", 2000, 3000, "g3", np.log2(1.0), 100, 100.0),
+            ("chr1", 3000, 4000, "g4", np.log2(1.0), 100, 100.0),
+            ("chr1", 4000, 5000, "g5", np.log2(1.0), 100, 100.0),
+            ("chr1", 5000, 6000, "g6", np.log2(1.0), 100, 100.0),
+        ]
+        segments = cnary.CopyNumArray(
+            pd.DataFrame(
+                seg_rows,
+                columns=[
+                    "chromosome",
+                    "start",
+                    "end",
+                    "gene",
+                    "log2",
+                    "probes",
+                    "weight",
+                ],
+            )
+        )
+        minor_bafs = [0.2 / 1.2, 0.2 / 1.2, 0.5, 0.5, 0.1, 0.1]
+        var_rows = [
+            (
+                "chr1",
+                i * 1000 + 50 + j * 80,
+                i * 1000 + 51 + j * 80,
+                "A",
+                "G",
+                0.5,
+                mb if j % 2 == 0 else 1.0 - mb,
+            )
+            for i, mb in enumerate(minor_bafs)
+            for j in range(10)
+        ]
+        variants = vary.VariantArray(
+            pd.DataFrame(
+                var_rows,
+                columns=[
+                    "chromosome",
+                    "start",
+                    "end",
+                    "ref",
+                    "alt",
+                    "zygosity",
+                    "alt_freq",
+                ],
+            )
+        )
+        result = commands.do_purity(
+            segments,
+            variants,
+            min_purity=0.1,
+            max_purity=1.0,
+            purity_step=0.05,
+            min_ploidy=1.8,
+            max_ploidy=2.2,
+            ploidy_step=0.1,
+            max_copies=2,
+            baf_weight=10.0,
+        )
+        self.assertAlmostEqual(result["purity"].iloc[0], 0.8, places=2)
+        self.assertAlmostEqual(result["ploidy"].iloc[0], 2.0, places=2)
