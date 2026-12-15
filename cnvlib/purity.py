@@ -108,7 +108,7 @@ def do_purity(
     # Optionally build BAF KDE
     baf_kde = None
     if variants is not None:
-        baf_values = variants.baf_by_ranges(segments, above_half=True)
+        baf_values = variants.baf_by_ranges(segments, above_half=False)
         baf_values = baf_values.dropna().to_numpy()
         if len(baf_values) >= 3:
             try:
