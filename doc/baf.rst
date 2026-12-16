@@ -304,7 +304,10 @@ Such sites are now treated as missing (NaN) rather than as a 0% alt-allele
 frequency, so they are excluded from the per-segment BAF instead of pinning it
 to 0. (Previously the unknown frequency was coerced to 0, which kept the het
 site and forced its mirrored BAF to 0; see issue #407.) If *all* het SNPs in a
-segment lack counts, that segment's ``baf`` is written as missing (NaN).
+segment lack counts, that segment's ``baf`` is written as missing (NaN). When
+no heterozygous SNP in the file has a known allele frequency, a warning at load
+time says so (``None of the N heterozygous variants has a known allele
+frequency``), and every segment's ``baf`` is missing.
 
 The fix is to call variants with a tool that emits allele depths, or re-run the
 caller so that one of the fields above is present. For example, VarScan2 emits

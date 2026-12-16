@@ -848,6 +848,20 @@ class LoadHetSnpsTests(unittest.TestCase):
         with self.assertNoLogs(level="WARNING"):
             cmdutil._warn_if_baf_input_suspicious(alt_freqs)
 
+    def test_helper_warns_without_allele_frequencies(self):
+        """A VCF without allele read counts yields only NaN frequencies."""
+        alt_freqs = pd.Series([np.nan] * 100)
+        with self.assertLogs(level="WARNING") as ctx:
+            cmdutil._warn_if_baf_input_suspicious(alt_freqs)
+        self.assertEqual(len(ctx.output), 1, ctx.output)
+        self.assertIn("allele read counts", ctx.output[0])
+
+    def test_helper_counts_only_known_frequencies(self):
+        """Variants without a frequency do not count toward the minimum."""
+        alt_freqs = pd.Series([0.95] * 10 + [np.nan] * 90)
+        with self.assertNoLogs(level="WARNING"):
+            cmdutil._warn_if_baf_input_suspicious(alt_freqs)
+
     def test_helper_silent_below_min_count(self):
         """Distribution check is skipped for small variant sets to avoid noise."""
         # Skewed but only 10 variants -- no warning (could be a small panel)

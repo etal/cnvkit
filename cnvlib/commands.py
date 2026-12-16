@@ -2688,6 +2688,15 @@ def _cmd_purity(args: argparse.Namespace) -> None:
         args.min_variant_depth,
         args.zygosity_freq,
     )
+    method = args.method
+    if method == "kde":
+        # Python hides the library's DeprecationWarning by default, so the
+        # command logs its own warning and requests 'likelihood' directly.
+        logging.warning(
+            "-m kde is deprecated and is now an alias of -m likelihood; the alias "
+            "will be removed in CNVkit 1.0."
+        )
+        method = "likelihood"
     result = do_purity(
         segments,
         variants,
@@ -2699,11 +2708,12 @@ def _cmd_purity(args: argparse.Namespace) -> None:
         ploidy_step=args.ploidy_step,
         max_copies=args.max_copies,
         baf_weight=args.baf_weight,
-        method=args.method,
+        method=method,
+        expected_ploidy=args.expected_ploidy,
     )
     if len(result):
         logging.info(
-            "Best: purity=%.4f, ploidy=%.1f, score=%.4f",
+            "Best: purity=%.4f, ploidy=%g, score=%.4f",
             result["purity"].iloc[0],
             result["ploidy"].iloc[0],
             result["score"].iloc[0],
@@ -2756,19 +2766,31 @@ P_purity.add_argument(
     help="Maximum copy number to consider. [Default: %(default)d]",
 )
 P_purity.add_argument(
+    "--expected-ploidy",
+    type=ploidy_value,
+    default=2.0,
+    help="""Ploidy to prefer when the data do not decide between solutions,
+            as with copy ratios alone, which cannot tell a genome-doubled
+            tumor from a diploid one. Also reported, with purity 1.0, when
+            copy-number changes are too weak to estimate purity.
+            [Default: %(default)g]""",
+)
+P_purity.add_argument(
     "--baf-weight",
     type=float,
     default=1.0,
-    help="""Weight for the BAF score relative to the copy-ratio score. Set to 0
-            to ignore BAF entirely, or increase above 1 to emphasize BAF.
-            [Default: %(default)s]""",
+    help="""Weight of the allele read counts relative to the copy ratios.
+            Set to 0 to ignore the allele counts, or above 1 to emphasize
+            them. [Default: %(default)g]""",
 )
 P_purity.add_argument(
     "-m",
     "--method",
-    choices=("kde",),
-    default="kde",
-    help="Estimation method. [Default: %(default)s]",
+    choices=("likelihood", "kde"),
+    default="likelihood",
+    help="""Estimation method. 'kde' is a deprecated alias of 'likelihood' and
+            will be removed in CNVkit 1.0.
+            [Default: %(default)s]""",
 )
 P_purity.add_argument(
     "-o", "--output", metavar="FILENAME", help="Output table file name."
@@ -2781,8 +2803,8 @@ P_purity_vcf.add_argument(
     "-v",
     "--vcf",
     metavar="FILENAME",
-    help="""VCF file name containing variants for b-allele frequency
-            calculation.""",
+    help="""VCF file name containing heterozygous SNPs with allele read
+            counts (e.g. AD) for b-allele frequency calculation.""",
 )
 P_purity_vcf.add_argument(
     "-i",
