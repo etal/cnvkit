@@ -304,11 +304,13 @@ def load_snp_subsets(
 def _warn_if_baf_input_suspicious(alt_freqs: pd.Series | None) -> None:
     """Log warnings when the heterozygous-SNP set looks unfit for BAF analysis.
 
-    Triggered for two scenarios that commonly produce nonsensical downstream
-    BAF and allele-specific copy number values:
+    Triggered for three scenarios that commonly produce nonsensical or missing
+    downstream BAF and allele-specific copy number values:
 
     - No heterozygous variants survive filtering (somatic-only VCF, wrong
       sample IDs, or empty input).
+    - No variant has a known allele frequency (e.g. a VCF without AD or
+      another allele-count field).
     - The median allele frequency is far from 0.5, indicating the variants
       are unlikely to be heterozygous germline SNPs (e.g. somatic variants
       lacking a SOMATIC INFO tag, homozygous-only VCF).
@@ -322,8 +324,18 @@ def _warn_if_baf_input_suspicious(alt_freqs: pd.Series | None) -> None:
             "-n/--normal-id)."
         )
         return
-    if len(alt_freqs) >= _BAF_INPUT_MIN_HET:
-        median_af = float(np.nanmedian(alt_freqs))
+    # A VCF without allele read counts (e.g. no AD) leaves alt_freq undefined
+    known = alt_freqs[np.isfinite(alt_freqs.to_numpy(dtype=float))]
+    if not len(known):
+        logging.warning(
+            "None of the %d heterozygous variants has a known allele frequency; "
+            "the VCF lacks allele read counts (such as AD) or read depths. BAF "
+            "and allele-specific copy number cannot be computed.",
+            len(alt_freqs),
+        )
+        return
+    if len(known) >= _BAF_INPUT_MIN_HET:
+        median_af = float(np.median(known))
         if abs(median_af - 0.5) > _BAF_INPUT_MEDIAN_TOL:
             logging.warning(
                 "Median allele frequency %.2f is far from the 0.5 expected "
