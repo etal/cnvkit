@@ -41,7 +41,71 @@ these approaches:
    generalized to other copy number states.
 
 Software implementations of the latter three approaches can be used directly on
-DNA sequencing data.
+DNA sequencing data. CNVkit's own :ref:`purity` command combines the third and
+fourth.
+
+
+.. _purity:
+
+Estimating purity and ploidy with the ``purity`` command
+`````````````````````````````````````````````````````````
+
+The ``purity`` command estimates tumor purity and ploidy from a sample's
+segmented copy ratios (.cns), optionally together with the read counts of
+heterozygous germline SNPs from a VCF. The estimate can then be passed to
+:ref:`call`::
+
+    cnvkit.py purity Sample.cns -o Sample.purity.tsv
+    cnvkit.py purity Sample.cns -v Sample.vcf -i Sample -n Normal -o Sample.purity.tsv
+    cnvkit.py call Sample.cns --purity-file Sample.purity.tsv -o Sample.call.cns
+
+The command models the sample as normal diploid cells mixed with one clonal
+tumor population, and searches a grid of purity and ploidy values. At each grid
+point, each autosomal segment is assigned the integer copy number, and with a
+VCF the minor-allele copy number, that best explains its log2 ratio and the
+allele counts of its SNPs. A prior favors copy numbers near the ploidy. The
+output table has the columns ``purity``, ``ploidy`` and ``score``, with one row
+per grid point, best first; ``call --purity-file`` reads the first row. The
+score is a log-likelihood that includes the priors, so only differences between
+rows are meaningful.
+
+From a VCF, the command uses heterozygous SNPs with allele read counts, such as
+the AD field, and at least ``--min-variant-depth`` reads (20 by default). SNPs
+without allele read counts are skipped; if none remain, the command logs a
+warning and estimates purity from the copy ratios alone. ``--baf-weight`` sets
+the weight of the allele counts relative to the copy ratios, and a weight of 0
+ignores the allele counts.
+
+The reported ploidy is the copy number of the tumor cells at log2 = 0. Because
+CNVkit centers copy ratios on a median, this is the copy number of the genome's
+typical state rather than the mean copy number over the genome, and it is the
+value that ``call --ploidy`` assigns to log2 = 0.
+
+Three properties of the estimate deserve attention:
+
+- Copy ratios alone cannot distinguish solutions that add the same number of
+  copies to every segment. For example, a genome-doubled tumor at 70% purity
+  has the same copy ratios as a diploid tumor at 41% purity. Without a VCF, the
+  command reports the solution nearest the ``--expected-ploidy`` value, 2 by
+  default. For a genome-doubled tumor, that solution places a segment with 2
+  copies, against a baseline of 4, at 0 copies, which :ref:`call` then reports
+  as a homozygous deletion. The allele counts of SNPs distinguish these
+  solutions, so supply a VCF where one is available, or the expected ploidy
+  where it is known.
+  Estimates from copy ratios alone are also less reliable than those that use
+  a VCF, especially at low purity, where they often fall back to purity 1.0 as
+  described next.
+- When the copy-number states improve the fit too little over a copy-neutral
+  genome, as for a normal sample or a tumor with few or weak copy-number
+  changes, the command logs a warning and reports purity 1.0 at the expected
+  ploidy. With these values, :ref:`call` leaves the copy ratios unscaled.
+- Subclonal copy-number changes, present in only some of the tumor cells, are
+  not modeled. To estimate subclonal population fractions, use one of the
+  programs described below.
+
+The ``-m kde`` method of earlier releases is now an alias of the default
+``-m likelihood`` method, and will be removed in CNVkit 1.0. Using ``-m kde``
+logs a warning.
 
 
 .. _rna-purity:
@@ -59,14 +123,17 @@ b-allele frequency approach, since allele-specific expression and
 nonsense-mediated decay move them independently of copy number. Expression
 reflects copy number only partly and unevenly across genes, so a purity value
 obtained this way is a rough estimate rather than a substitute for a DNA-based
-estimate where one can be made.
+estimate where one can be made. The :ref:`purity` command accepts segments of
+RNA-derived copy ratios in the same way as DNA-derived ones, subject to the same
+caution.
 
 
 Inferring tumor purity and subclonal population fractions from sequencing
 -------------------------------------------------------------------------
 
-While inferring the tumor population structure is currently out of the scope of
-CNVkit, this work can be done using other third-party programs such as
+CNVkit's :ref:`purity` command assumes a single clonal tumor population.
+Inferring the subclonal population structure is out of the scope of CNVkit, but
+can be done using other third-party programs such as
 `PureCN <https://github.com/lima1/PureCN>`_,
 `PyClone <https://github.com/Roth-Lab/pyclone>`_,
 `BubbleTree <https://www.bioconductor.org/packages/release/bioc/html/BubbleTree.html>`_,
@@ -158,6 +225,11 @@ frequencies if present, to the value that would be seen a completely pure,
 uncontaminated sample. Example with tumor purity of 60% and a male reference::
 
     cnvkit.py call -m none Sample.cns --purity 0.6 -y -o Sample.call.cns
+
+To use the purity and ploidy estimated by the :ref:`purity` command, give its
+output file to ``--purity-file`` instead of ``--purity`` and ``--ploidy``::
+
+    cnvkit.py call -m none Sample.cns --purity-file Sample.purity.tsv -y -o Sample.call.cns
 
 The :ref:`call` command can also convert the segmented log2 ratio estimates to
 absolute integer copy numbers. If the tumor cell fraction is known confidently,
