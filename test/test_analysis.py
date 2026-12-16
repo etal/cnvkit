@@ -3,7 +3,6 @@
 
 import inspect
 import logging
-import shutil
 import unittest
 import warnings
 
@@ -14,8 +13,6 @@ warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 import numpy as np
 import pandas as pd
-import pysam
-from conftest import linecount
 
 import cnvlib
 from cnvlib import (
@@ -51,7 +48,6 @@ from cnvlib import (
     smoothing,
     vary,
 )
-from skgenome import GenomicArray as GA
 
 
 class AnalysisTests(unittest.TestCase):
