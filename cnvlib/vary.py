@@ -76,13 +76,17 @@ class VariantArray(GenomicArray):
         """Aggregate minor allele counts and depths per bin.
 
         For each bin in `ranges`, sum min(alt_count, depth - alt_count) and
-        depth across overlapping het SNPs.
+        depth across overlapping het SNPs with known allele counts.
 
         Returns None if alt_count/depth columns are missing.
         """
         if "alt_count" not in self or "depth" not in self:
             return None
         cnarr = self.heterozygous()
+        if "alt_freq" in cnarr:
+            # The VCF reader records a missing allele count (no AD) as 0 and
+            # leaves its alt_freq undefined; such a count is unknown, not zero
+            cnarr = cnarr[np.isfinite(cnarr["alt_freq"].to_numpy(dtype=np.float64))]
         alt = cnarr["alt_count"].to_numpy(dtype=np.float64)
         dp = cnarr["depth"].to_numpy(dtype=np.float64)
         # Clamp alt_count to [0, depth] to handle inconsistent VCF data

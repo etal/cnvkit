@@ -325,7 +325,8 @@ site and forced its mirrored BAF to 0; see issue #407.) If *all* het SNPs in a
 segment lack counts, that segment's ``baf`` is written as missing (NaN). When
 no heterozygous SNP in the file has a known allele frequency, a warning at load
 time says so (``None of the N heterozygous variants has a known allele
-frequency``), and every segment's ``baf`` is missing.
+frequency``), and every segment's ``baf`` is missing. The ``haar`` and ``hmm``
+segmentation methods, which use the read counts, also ignore these sites.
 
 The fix is to call variants with a tool that emits allele depths, or re-run the
 caller so that one of the fields above is present. For example, VarScan2 emits
