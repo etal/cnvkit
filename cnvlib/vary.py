@@ -139,24 +139,21 @@ class VariantArray(GenomicArray):
     def heterozygous(self) -> VariantArray:
         """Subset to only heterozygous variants.
 
-        Use 'zygosity' or 'n_zygosity' genotype values (if present) to exclude
-        variants with value 0.0 or 1.0.
-        If these columns are missing, or there are no heterozygous variants,
-        then return the full (input) set of variants.
+        Use the genotypes in 'n_zygosity' (matched normal) if present, otherwise
+        'zygosity', to exclude variants with value 0.0 or 1.0.
 
         Returns
         -------
         VariantArray
-            The subset of `self` with heterozygous genotype, or allele frequency
-            between the specified thresholds.
+            The subset of `self` with heterozygous genotype, which is empty if
+            no variant is heterozygous: the allele frequencies of homozygous
+            variants are not b-allele frequencies. If there is no 'zygosity'
+            column, the genotypes are unknown and all variants are returned.
         """
         if "zygosity" in self:
             # Use existing genotype/zygosity info
             zygosity = self["n_zygosity" if "n_zygosity" in self else "zygosity"]
-            het_idx = (zygosity != 0.0) & (zygosity != 1.0)
-            if het_idx.any():
-                # Only take het. subset if the subset is not empty
-                self = self[het_idx]
+            return self[(zygosity != 0.0) & (zygosity != 1.0)]
         return self
 
     def mirrored_baf(self, above_half=None, tumor_boost=False):

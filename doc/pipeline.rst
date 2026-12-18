@@ -1090,7 +1090,9 @@ If a :ref:`vcfformat` file is given with the
 frequencies (BAFs) of heterozygous SNPs are used to refine segmentation, so that
 allelic imbalance -- including copy-neutral loss of heterozygosity (LOH), where
 the log2 ratio is flat but one allele is lost -- produces its own breakpoints. A
-``baf`` column (the mean mirrored BAF per segment) is added to the output.
+``baf`` column (the median mirrored BAF per segment) is added to the output,
+except by the HMM methods. If the VCF has no heterozygous SNPs with allele read
+counts, the segments are the same as without a VCF and ``baf`` is missing.
 
 How the BAF is incorporated depends on the method:
 

@@ -230,6 +230,18 @@ def test_snps_without_allele_depths_are_ignored(caplog):
     pd.testing.assert_frame_equal(result, purity.do_purity(segments))
 
 
+def test_homozygous_snps_are_ignored(caplog):
+    """Homozygous SNPs are not evidence of copy-neutral LOH."""
+    segments, variants = make_tumor(NEAR_DIPLOID, 0.6)
+    hom_only = vary.VariantArray(
+        variants.data.assign(zygosity=1.0, alt_count=SNP_DEPTH, alt_freq=1.0)
+    )
+    with caplog.at_level(logging.WARNING):
+        result = purity.do_purity(segments, hom_only)
+    assert "No heterozygous SNPs with read counts" in caplog.text
+    pd.testing.assert_frame_equal(result, purity.do_purity(segments))
+
+
 def test_allele_counts_stay_with_their_own_segments():
     """Segments without SNPs get no allele-count term; the others keep theirs."""
     segments, variants = make_tumor(GENOME_DOUBLED, 0.7, baseline=4)

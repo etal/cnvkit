@@ -116,7 +116,9 @@ def read_vcf(
         else:
             logging.warning("Depth info not available for filtering")
     if skip_somatic:
-        idx_som = table["somatic"]
+        # If there are no records, the column's dtype is object; indexing by it
+        # would then select columns, i.e. none, instead of rows
+        idx_som = table["somatic"].astype(bool)
         cnt_som = idx_som.sum()
         table = table[~idx_som]
     logging.info(

@@ -380,9 +380,10 @@ def prepare_observations(
     log2_list : list of ndarray
         Log2 ratios per arm.
     minor_count_list : list of (ndarray or None)
-        Aggregated minor allele counts per bin per arm, or None if no variants.
+        Aggregated minor allele counts per bin per arm, or None if there is no
+        variant array or it lacks allele counts. A bin without SNPs has 0.
     depth_list : list of (ndarray or None)
-        Aggregated read depths per bin per arm, or None if no variants.
+        Aggregated read depths per bin per arm, like `minor_count_list`.
     dist_list : list of ndarray
         Inter-bin distances per arm (length T-1 each).
     arm_labels : list of str
@@ -615,7 +616,7 @@ def grid_search_purity_ploidy(
     DataFrame
         Columns: purity, ploidy, score. Sorted by score descending.
     """
-    include_baf = any(mc is not None for mc in minor_count_list)
+    include_baf = states[0][1] is not None  # Are the states allele-specific?
 
     purities = np.arange(purity_range[0], purity_range[1] + 1e-9, purity_range[2])
     ploidies = np.arange(ploidy_range[0], ploidy_range[1] + 1e-9, ploidy_range[2])
@@ -623,9 +624,7 @@ def grid_search_purity_ploidy(
 
     cn_arr = np.array([s[0] for s in states], dtype=np.float64)
     minor_arr = (
-        np.array([s[1] if s[1] is not None else 0 for s in states], dtype=np.float64)
-        if include_baf
-        else None
+        np.array([s[1] for s in states], dtype=np.float64) if include_baf else None
     )
 
     total_ll = np.zeros(G, dtype=np.float64)
@@ -714,7 +713,8 @@ def segment_hmm(
     window : int or float or None
         Smoothing window width.
     variants : VariantArray or None
-        Variant allele frequency data (from VCF) for joint segmentation.
+        Variant allele frequency data (from VCF) for joint segmentation. The
+        states are allele-specific only if some bin has allele counts.
     processes : int
         Number of parallel processes (reserved for future use).
 
@@ -724,7 +724,6 @@ def segment_hmm(
         Segmented copy number data (.cns format).
     """
     params = _method_params(method)
-    include_baf = variants is not None
     max_copies = int(params["max_copies"])
 
     # 1. Smooth log2
@@ -735,16 +734,19 @@ def segment_hmm(
     all_log2 = cnarr["log2"].to_numpy()
     log2_stdev = max(float(biweight_midvariance(all_log2, initial=0)), LOG2_STDEV_FLOOR)
 
-    # 3. Enumerate states
+    # 3. Prepare observations per arm
+    log2_list, minor_count_list, depth_list, dist_list, arm_labels = (
+        prepare_observations(cnarr, variants)
+    )
+
+    # 4. Enumerate states. The number of states affects the transition
+    # probabilities, so use allele-specific states only if there are allele
+    # counts to distinguish them; otherwise segment as if without a VCF.
+    include_baf = any(depths is not None and depths.any() for depths in depth_list)
     states = enumerate_states(max_copies, include_baf)
     n_states = len(states)
     cn_values = np.array([s[0] for s in states], dtype=np.intp)
     log_start = compute_start_probs(states)
-
-    # 4. Prepare observations per arm
-    log2_list, minor_count_list, depth_list, dist_list, arm_labels = (
-        prepare_observations(cnarr, variants)
-    )
     logging.info(
         "HMM segmentation: %d arms, %d states, method=%s",
         len(log2_list),

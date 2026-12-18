@@ -135,6 +135,28 @@ class VariantArrayTests(unittest.TestCase):
         varr = self._make_varr(zygosity=[0.5, 0.5])
         self.assertIsNone(varr.baf_counts_by_ranges(self._one_bin(90, 130)))
 
+    def test_heterozygous(self):
+        """Only het genotypes are kept, down to none of them."""
+        varr = self._make_varr(zygosity=[0.0, 0.5, 1.0])
+        self.assertEqual(list(varr.heterozygous()["start"]), [110])
+        for zygosity in ([1.0, 0.0, 1.0], [1.0], []):
+            with self.subTest(zygosity=zygosity):
+                hets = self._make_varr(zygosity=zygosity).heterozygous()
+                self.assertEqual(len(hets), 0)
+                self.assertIn("zygosity", hets)
+
+    def test_heterozygous_prefers_the_matched_normal(self):
+        """The normal's genotype decides, also when it has no het."""
+        varr = self._make_varr(zygosity=[0.5, 1.0], n_zygosity=[1.0, 0.5])
+        self.assertEqual(list(varr.heterozygous()["start"]), [110])
+        varr = self._make_varr(zygosity=[0.5, 0.5], n_zygosity=[1.0, 1.0])
+        self.assertEqual(len(varr.heterozygous()), 0)
+
+    def test_heterozygous_without_genotypes(self):
+        """An array that never had genotypes cannot be subset by them."""
+        varr = self._make_varr(alt_freq=[0.1, 0.5, 1.0])
+        self.assertEqual(len(varr.heterozygous()), 3)
+
     def test_het_frac_by_ranges(self):
         # 2 of 4 SNVs heterozygous (zygosity not in {0.0, 1.0})
         varr = self._make_varr(zygosity=[0.5, 0.0, 0.5, 1.0])

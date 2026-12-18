@@ -285,6 +285,24 @@ Both indicate the loaded variants don't look like germline heterozygous
 SNPs. Re-check the VCF preparation (see :ref:`baf-vcf-prep`) and sample
 identification.
 
+When no variant is heterozygous, the VCF says nothing about allelic balance.
+:ref:`call` then writes ``baf``, ``cn1`` and ``cn2`` as missing values for every
+segment (except that a segment with zero copies has zero copies of each allele),
+and :ref:`segment` and :ref:`purity` use the log2 ratios alone. Earlier releases
+used the allele frequencies of the homozygous variants instead, which are near 0
+or 1, and so reported loss of heterozygosity in most segments containing SNPs.
+
+Two kinds of VCF can be affected although the sample has informative SNPs:
+
+- **The caller reports haploid or homozygous genotypes** at sites where both
+  alleles have reads. Pass ``--zygosity-freq`` (``-z``) to classify the sites by
+  allele frequency instead.
+- **The sample has lost heterozygosity throughout the sites in the VCF**, as in a
+  near-haploid cell line, and there is no matched normal. Germline heterozygous
+  SNPs are then called homozygous in the tumor and cannot be told apart from
+  SNPs that are homozygous in the germline. A matched normal is needed to
+  identify them.
+
 ``baf`` is 0 across (nearly) every segment
 ``````````````````````````````````````````
 
