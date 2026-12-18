@@ -174,6 +174,17 @@ class VariantArrayTests(unittest.TestCase):
         varr = self._make_varr(alt_freq=[0.1, 0.5, 1.0])
         self.assertEqual(len(varr.heterozygous()), 3)
 
+    def test_het_frac_by_ranges_without_genotypes(self):
+        """The result has one value per range, indexed like the ranges."""
+        varr = self._make_varr(alt_freq=[0.5, 0.5])
+        ranges = cnary.CopyNumArray.from_rows(
+            [["chr1", i * 100, i * 100 + 100, "-", 0.0] for i in range(4)],
+            columns=["chromosome", "start", "end", "gene", "log2"],
+        )[np.array([True, False, True, True])]
+        frac = varr.het_frac_by_ranges(ranges)
+        self.assertEqual(frac.index.tolist(), [0, 2, 3])
+        self.assertTrue(frac.isna().all())
+
     def test_het_frac_by_ranges(self):
         # 2 of 4 SNVs heterozygous (zygosity not in {0.0, 1.0})
         varr = self._make_varr(zygosity=[0.5, 0.0, 0.5, 1.0])

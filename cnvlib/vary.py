@@ -101,7 +101,7 @@ class VariantArray(GenomicArray):
         """Fraction of the SNVs in each bin that are heterozygous."""
         if "zygosity" not in self and "n_zygosity" not in self:
             logging.warning("VCF has no genotype zygosities for this calculation")
-            return self.as_series(np.repeat(np.nan, len(ranges)))
+            return pd.Series(np.repeat(np.nan, len(ranges)), index=ranges.data.index)
 
         # Use existing genotype/zygosity info
         zygosity = self["n_zygosity" if "n_zygosity" in self else "zygosity"]
