@@ -207,7 +207,9 @@ heterozygous-SNP count (``nbaf``). The VCF export surfaces these as:
 - ``BAFN`` (INFO, Integer): count of heterozygous SNPs supporting the BAF for
   this segment.
 - ``LOH`` (INFO, Flag): set when one parental allele is entirely lost for the
-  segment (``CN1 == 0`` or ``CN2 == 0``), regardless of total copy number.
+  segment (``CN1 == 0`` or ``CN2 == 0``), regardless of total copy number. It is
+  not set on a chromosome that normally has fewer than two copies (chrY, and chrX
+  in a male sample), where there is no second allele to lose.
 
 Copy-neutral LOH -- total copy number matches the expected ploidy, but one
 allele is entirely lost (``CN1==0`` or ``CN2==0``) -- is emitted as

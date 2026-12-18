@@ -359,10 +359,10 @@ def segments2vcf(
     When the input ``segments`` carry allele-specific columns ``cn1``/``cn2``
     (and optionally ``baf``/``nbaf``) — produced by ``cnvkit.py call`` with
     ``-v VCF`` — the resulting records additionally expose CN1/CN2 as FORMAT
-    fields and BAF/BAFN as INFO fields. Segments whose total copy number
-    matches the expected ploidy but whose alleles show complete loss
-    (``cn1 == 0`` or ``cn2 == 0``) are emitted as ``SVTYPE=CNV`` (``<CNV>``
-    ALT) with an ``LOH`` INFO flag, surfacing copy-neutral loss of
+    fields and BAF/BAFN as INFO fields. If at least two copies are expected,
+    segments that have completely lost an allele (``cn1 == 0`` or ``cn2 == 0``)
+    get an ``LOH`` INFO flag, and those whose total copy number is as expected
+    are emitted as ``SVTYPE=CNV`` (``<CNV>`` ALT), surfacing copy-neutral loss of
     heterozygosity that the DUP/DEL-only schema previously hid. See
     ``doc/importexport.rst`` § VCF.
     """
@@ -456,8 +456,11 @@ def segments2vcf(
         # without complete loss (e.g. cn1=2, cn2=1 in a triploid gain) is
         # still surfaced via CN1/CN2, but only true LOH gets the flag —
         # downstream clinical consumers (AnnotSV, etc.) key on that meaning.
+        # Where fewer than two copies are expected (chrY, male chrX), there is
+        # no second allele to lose.
         is_loh = (
             has_allele_specific
+            and abs_exp > 1
             and not pd.isna(out_row.cn1)
             and not pd.isna(out_row.cn2)
             and (int(out_row.cn1) == 0 or int(out_row.cn2) == 0)
