@@ -823,7 +823,7 @@ class LoadHetSnpsTests(unittest.TestCase):
     def test_helper_warns_on_empty(self):
         """Empty heterozygous result emits a clear warning."""
         with self.assertLogs(level="WARNING") as ctx:
-            cmdutil._warn_if_baf_input_suspicious(None)
+            cmdutil._warn_if_baf_input_suspicious(pd.Series(dtype=float))
         self.assertTrue(
             any("No heterozygous variants" in msg for msg in ctx.output),
             ctx.output,
@@ -831,7 +831,7 @@ class LoadHetSnpsTests(unittest.TestCase):
 
     def test_helper_warns_on_skewed_distribution(self):
         """Median alt_freq far from 0.5 emits a warning."""
-        # 100 variants all near 1.0 (e.g. mistakenly homozygous-alt or somatic)
+        # 100 variants all near 1.0 (e.g. somatic, at high purity)
         alt_freqs = pd.Series([0.95] * 100)
         with self.assertLogs(level="WARNING") as ctx:
             cmdutil._warn_if_baf_input_suspicious(alt_freqs)
@@ -919,20 +919,106 @@ class LoadHetSnpsTests(unittest.TestCase):
         chrX het rate against the haploid-X null.
 
         The pair is named in the fixture's own ``PEDIGREE`` order, so the
-        counts come from NA12878 as the matched normal -- she is XX, so the
-        VCF should have a non-trivial chrX het count if the panel covers
-        chrX at all. We don't pin exact numbers (those depend on the fixture
-        VCF's chrX content) -- we just verify the meta keys are populated as
-        ints, in the right ordering (het count <= total).
+        counts come from NA12878 as the matched normal: 46 of the 59 chrX SNPs
+        are heterozygous in her genotype, and 37 in the tumor sample's.
         """
         varr = cmdutil.load_het_snps(
             "formats/na12878_na12882_mix.vcf", "NA12882", "NA12878", 15, None
         )
-        self.assertIn("chrx_snp_total", varr.meta)
-        self.assertIn("chrx_het_count", varr.meta)
-        self.assertIsInstance(varr.meta["chrx_snp_total"], int)
-        self.assertIsInstance(varr.meta["chrx_het_count"], int)
-        self.assertLessEqual(varr.meta["chrx_het_count"], varr.meta["chrx_snp_total"])
+        self.assertEqual(varr.meta["chrx_snp_total"], 59)
+        self.assertEqual(varr.meta["chrx_het_count"], 46)
+
+
+class NoHeterozygousSnpsTests(unittest.TestCase):
+    """A VCF where no SNP is heterozygous is no evidence of LOH.
+
+    Such a file comes from the wrong sample, a haploid caller, or an extract of
+    homozygous calls. Its allele frequencies are all near 0 or 1. Read as
+    b-allele frequencies, they would indicate complete loss of heterozygosity in
+    every segment.
+    """
+
+    _HEADER = (
+        "##fileformat=VCFv4.2\n"
+        "##contig=<ID=chr1,length=1000000>\n"
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n'
+        '##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Depths">\n'
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tTUMOR\n"
+    )
+
+    def setUp(self):
+        tmp = tempfile.NamedTemporaryFile(mode="w+t", suffix=".vcf")
+        self.addCleanup(tmp.close)
+        tmp.write(self._HEADER)
+        for i in range(100):
+            gt, depths = ("1/1", "0,40") if i % 2 else ("0/0", "40,0")
+            tmp.write(
+                f"chr1\t{1000 * i + 500}\t.\tA\tG\t50\tPASS\t.\tGT:AD\t{gt}:{depths}\n"
+            )
+        tmp.flush()
+        self.vcf_fname = tmp.name
+        self.segments = cnary.CopyNumArray(
+            pd.DataFrame(
+                {
+                    "chromosome": "chr1",
+                    "start": [0, 30000, 60000],
+                    "end": [30000, 60000, 100000],
+                    "gene": "-",
+                    "log2": [0.0, 0.58, -2.0],
+                    "probes": 30,
+                }
+            )
+        )
+
+    def test_load_het_snps_is_empty(self):
+        with self.assertLogs(level="WARNING") as ctx:
+            varr = cmdutil.load_het_snps(self.vcf_fname)
+        self.assertEqual(len(varr), 0)
+        self.assertEqual(len(ctx.output), 1, ctx.output)
+        self.assertIn("No heterozygous variants", ctx.output[0])
+
+    def test_call_reports_allelic_copy_number_as_missing(self):
+        """Total copy number is unaffected and no segment is called LOH.
+
+        Covers both the command's loader and an array read without it. The
+        allele-specific columns stay in the output: which columns a run writes
+        should depend on its options and not on the genotypes in the file.
+        """
+        without_vcf = call.do_call(self.segments)
+        for source, varr in (
+            ("load_het_snps", cmdutil.load_het_snps(self.vcf_fname)),
+            ("tabio.read", tabio.read(self.vcf_fname, "vcf")),
+            ("blank", cmdutil.load_het_snps("formats/blank.vcf")),
+        ):
+            with self.subTest(source=source):
+                with self.assertNoLogs(level="WARNING"):
+                    result = call.do_call(self.segments, varr)
+                self.assertEqual(list(result["cn"]), [2, 3, 0])
+                self.assertTrue(result["baf"].isna().all())
+                self.assertEqual(list(result["nbaf"]), [0, 0, 0])
+                # Both alleles of a homozygous deletion are known to be lost
+                for col in ("cn1", "cn2"):
+                    self.assertEqual(list(result[col].isna()), [True, True, False])
+                pd.testing.assert_frame_equal(
+                    result.data[without_vcf.data.columns], without_vcf.data
+                )
+
+    def test_call_rescales_for_purity(self):
+        varr = cmdutil.load_het_snps(self.vcf_fname)
+        result = call.do_call(self.segments, varr, purity=0.6)
+        self.assertTrue(result["baf"].isna().all())
+        pd.testing.assert_series_equal(
+            result["log2"], call.do_call(self.segments, purity=0.6)["log2"]
+        )
+
+    def test_export_theta_stops(self):
+        """SNP tables of homozygous SNPs would look like a successful export."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_fname = os.path.join(tmpdir, "out.interval_count")
+            argv = ["export", "theta", "formats/tr95t.cns", "-o", out_fname]
+            args = commands.parse_args([*argv, "-v", self.vcf_fname])
+            with self.assertRaisesRegex(ValueError, "no usable heterozygous SNVs"):
+                args.func(args)
 
 
 class BafLocusFilterTests(unittest.TestCase):

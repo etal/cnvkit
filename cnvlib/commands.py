@@ -3325,7 +3325,7 @@ def _cmd_export_theta(args: argparse.Namespace) -> None:
             args.zygosity_freq,
         )
         if not len(variants):
-            raise ValueError("VCF contains no usable SNV records")
+            raise ValueError("VCF contains no usable heterozygous SNVs")
         try:
             tumor_snps, normal_snps = export.export_theta_snps(variants)
         except ValueError as exc:

@@ -1300,6 +1300,91 @@ class ByBinSegmentMembershipTests(unittest.TestCase):
             self.assertIn("unique index labels", str(cm.exception))
 
 
+class NoHeterozygousSnpsTests(unittest.TestCase):
+    """The VAF panel when no SNP is heterozygous, genome-wide or on a chromosome.
+
+    Complete LOH leaves no heterozygous SNP in an unpaired tumor sample, so
+    this is where the LOH markers of ``--show-snvs with-loh`` matter most.
+    """
+
+    @staticmethod
+    def _snvs(rows):
+        return vary.VariantArray.from_rows(
+            [[chrom, pos, pos + 1, "A", "G", freq] for chrom, pos, freq in rows],
+            columns=["chromosome", "start", "end", "ref", "alt", "alt_freq"],
+        )
+
+    def setUp(self):
+        self.bins = cnary.CopyNumArray.from_rows(
+            [
+                [chrom, start, start + 100, "-", 0.0]
+                for chrom in ("chr1", "chr2")
+                for start in range(0, 500, 100)
+            ],
+            columns=["chromosome", "start", "end", "gene", "log2"],
+        )
+        self.loh = self._snvs(
+            [("chr1", 150, 1.0), ("chr2", 150, 0.0), ("chr2", 250, 1.0)]
+        )
+
+    @staticmethod
+    def _n_drawn(fig, marker_color):
+        """Number of points of this color in the VAF panel, the last one drawn."""
+        # lazy: defer matplotlib import to keep headless test collection fast
+        from matplotlib import colors, pyplot  # noqa: PLC0415
+
+        rgb = colors.to_rgb(marker_color)
+        panel = next(ax for ax in fig.axes if ax.get_ylabel() == "VAF")
+        n = sum(
+            len(points.get_offsets())
+            for points in panel.collections
+            if len(points.get_facecolor())
+            and np.allclose(points.get_facecolor()[0][:3], rgb)
+        )
+        pyplot.close(fig)
+        return n
+
+    def test_loh_is_drawn_without_heterozygous_snps(self):
+        no_hets = self.loh[:0]
+        for options, expected in (
+            ({}, 3),
+            ({"by_bin": True}, 3),
+            ({"do_trend": True}, 3),
+            ({"show_range": "chr2"}, 2),
+        ):
+            with self.subTest(**options):
+                fig = scatter.do_scatter(
+                    self.bins, variants=no_hets, loh_variants=self.loh, **options
+                )
+                self.assertEqual(self._n_drawn(fig, scatter.LOH_SNV_COLOR), expected)
+
+    def test_loh_is_drawn_on_a_chromosome_without_heterozygous_snps(self):
+        hets = self._snvs([("chr1", 250, 0.5)])
+        fig = scatter.do_scatter(self.bins, variants=hets, loh_variants=self.loh)
+        self.assertEqual(self._n_drawn(fig, scatter.LOH_SNV_COLOR), 3)
+
+    def test_snvs_alone(self):
+        """Without copy ratios or segments, the panel is empty, not an error."""
+        fig = scatter.do_scatter(None, variants=self.loh[:0], show_range="chr1")
+        self.assertEqual(self._n_drawn(fig, scatter.POINT_COLOR), 0)
+
+    def test_unknown_allelic_copy_number_is_not_highlighted(self):
+        """A segment without SNPs is colored by its total copy number alone."""
+        segments = cnary.CopyNumArray.from_rows(
+            [
+                ["chr1", 0, 100, "-", 0.0, 2, 1.0, 1.0],
+                ["chr1", 100, 200, "-", 0.0, 2, np.nan, np.nan],
+                ["chr1", 200, 300, "-", 0.0, 2, 2.0, 0.0],
+                ["chr1", 300, 400, "-", 0.6, 3, np.nan, np.nan],
+            ],
+            columns=["chromosome", "start", "end", "gene", "log2", "cn", "cn1", "cn2"],
+        )
+        highlighted = [
+            scatter.choose_segment_color(seg, "red") == "red" for seg in segments
+        ]
+        self.assertEqual(highlighted, [False, False, True, True])
+
+
 class SegmentVafNaNTests(unittest.TestCase):
     """A NaN allele frequency belongs to neither side of the 0.5 split.
 

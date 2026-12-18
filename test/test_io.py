@@ -1170,6 +1170,15 @@ class IOTests(unittest.TestCase):
         default = tabio.read(fname, "vcf")
         self.assertEqual(len(default), 3)
 
+    def test_read_vcf_no_records(self):
+        """A VCF with a header alone still gives a table with every column."""
+        for skip_somatic in (False, True):
+            with self.subTest(skip_somatic=skip_somatic):
+                varr = tabio.read("formats/blank.vcf", "vcf", skip_somatic=skip_somatic)
+                self.assertEqual(len(varr), 0)
+                for col in ("zygosity", "depth", "alt_count", "alt_freq"):
+                    self.assertIn(col, varr)
+
     def test_read_vcf_nocall(self):
         """A GT no-call ('./.') is inferred from frequency, not called hom-alt.
 

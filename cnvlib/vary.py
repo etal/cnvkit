@@ -76,13 +76,17 @@ class VariantArray(GenomicArray):
         """Aggregate minor allele counts and depths per bin.
 
         For each bin in `ranges`, sum min(alt_count, depth - alt_count) and
-        depth across overlapping het SNPs.
+        depth across overlapping het SNPs with known allele counts.
 
         Returns None if alt_count/depth columns are missing.
         """
         if "alt_count" not in self or "depth" not in self:
             return None
         cnarr = self.heterozygous()
+        if "alt_freq" in cnarr:
+            # The VCF reader records a missing allele count (no AD) as 0 and
+            # leaves its alt_freq undefined; such a count is unknown, not zero
+            cnarr = cnarr[np.isfinite(cnarr["alt_freq"].to_numpy(dtype=np.float64))]
         alt = cnarr["alt_count"].to_numpy(dtype=np.float64)
         dp = cnarr["depth"].to_numpy(dtype=np.float64)
         # Clamp alt_count to [0, depth] to handle inconsistent VCF data
@@ -97,7 +101,7 @@ class VariantArray(GenomicArray):
         """Fraction of the SNVs in each bin that are heterozygous."""
         if "zygosity" not in self and "n_zygosity" not in self:
             logging.warning("VCF has no genotype zygosities for this calculation")
-            return self.as_series(np.repeat(np.nan, len(ranges)))
+            return pd.Series(np.repeat(np.nan, len(ranges)), index=ranges.data.index)
 
         # Use existing genotype/zygosity info
         zygosity = self["n_zygosity" if "n_zygosity" in self else "zygosity"]
@@ -139,24 +143,21 @@ class VariantArray(GenomicArray):
     def heterozygous(self) -> VariantArray:
         """Subset to only heterozygous variants.
 
-        Use 'zygosity' or 'n_zygosity' genotype values (if present) to exclude
-        variants with value 0.0 or 1.0.
-        If these columns are missing, or there are no heterozygous variants,
-        then return the full (input) set of variants.
+        Use the genotypes in 'n_zygosity' (matched normal) if present, otherwise
+        'zygosity', to exclude variants with value 0.0 or 1.0.
 
         Returns
         -------
         VariantArray
-            The subset of `self` with heterozygous genotype, or allele frequency
-            between the specified thresholds.
+            The subset of `self` with heterozygous genotype, which is empty if
+            no variant is heterozygous: the allele frequencies of homozygous
+            variants are not b-allele frequencies. If there is no 'zygosity'
+            column, the genotypes are unknown and all variants are returned.
         """
         if "zygosity" in self:
             # Use existing genotype/zygosity info
             zygosity = self["n_zygosity" if "n_zygosity" in self else "zygosity"]
-            het_idx = (zygosity != 0.0) & (zygosity != 1.0)
-            if het_idx.any():
-                # Only take het. subset if the subset is not empty
-                self = self[het_idx]
+            return self[(zygosity != 0.0) & (zygosity != 1.0)]
         return self
 
     def mirrored_baf(self, above_half=None, tumor_boost=False):

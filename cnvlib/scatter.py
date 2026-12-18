@@ -201,7 +201,7 @@ def genome_scatter(
     somatic_variants: CopyNumArray | None = None,
 ) -> Figure:
     """Plot all chromosomes, concatenated on one plot."""
-    if (cnarr or segments) and variants:
+    if (cnarr or segments) and variants is not None:
         # Lay out top 3/5 for the CN scatter, bottom 2/5 for SNP plot
         axgrid = pyplot.GridSpec(5, 1, hspace=0.85)
         axis = pyplot.subplot(axgrid[:3])
@@ -395,10 +395,8 @@ def snv_on_genome(
 
     sex_labels = _sex_labels(segments)
     for chrom, x_offset in x_starts.items():
-        if chrom not in chrom_snvs:
-            continue
-
-        snvs = chrom_snvs[chrom]
+        # A chromosome without het SNPs can still have LOH or somatic markers
+        snvs = chrom_snvs.get(chrom, variants[:0])
         # Plot the points
         axis.scatter(
             plots.binwise_x(snvs) + x_offset,
@@ -553,7 +551,7 @@ def chromosome_scatter(
     # Create plots
     if cnarr or segments:
         # Plot CNVs at chromosome level
-        if variants:
+        if variants is not None:
             # Lay out top 3/5 for the CN scatter, bottom 2/5 for SNP plot
             axgrid = pyplot.GridSpec(5, 1, hspace=0.5)
             axis = pyplot.subplot(axgrid[:3])
@@ -588,7 +586,7 @@ def chromosome_scatter(
             y_max=y_max,
             segment_color=segment_color,
         )
-    elif variants:
+    elif variants is not None:
         # Only plot SNVs in a single-panel layout
         _fig, axis = pyplot.subplots()
         axis = snv_on_chromosome(
@@ -773,7 +771,9 @@ def select_range_genes(
     sel_segs = (
         segments.in_range(chrom, *window_coords, mode="trim") if segments else CNA([])
     )
-    sel_snvs = variants.in_range(chrom, *window_coords) if variants else None
+    sel_snvs = (
+        variants.in_range(chrom, *window_coords) if variants is not None else None
+    )
     sel_loh = loh_variants.in_range(chrom, *window_coords) if loh_variants else None
     sel_som = (
         somatic_variants.in_range(chrom, *window_coords) if somatic_variants else None
@@ -1109,7 +1109,7 @@ def choose_segment_color(
         segment.chromosome not in expected_ploidies
         and "cn1" in segment._fields
         and "cn2" in segment._fields
-        and (segment.cn1 != segment.cn2)
+        and abs(segment.cn1 - segment.cn2) > 0  # False if unknown (NaN)
     ):
         return highlight_color
 

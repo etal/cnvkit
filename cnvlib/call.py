@@ -65,7 +65,9 @@ def do_call(
         copy numbers. If provided, 'baf' (median B-allele frequency) and
         'nbaf' (count of heterozygous SNPs supporting the BAF) are added to
         each segment, and 'cn1'/'cn2' (major/minor allele copy numbers) are
-        calculated.
+        calculated. These are missing (NaN), and 'nbaf' is 0, for segments
+        without heterozygous SNPs, also if the whole array has none. Both allele
+        copy numbers of a segment with zero copies are 0, however.
     method : str, optional
         Calling method to use. Options:
         - 'threshold': Apply log2 ratio thresholds (default)
@@ -169,19 +171,16 @@ def do_call(
                 logging.info("Applying merge '%s'", merge)
                 outarr = getattr(segfilters, merge)(outarr)
 
-    if variants:
+    if variants is not None:
         outarr["baf"] = variants.baf_by_ranges(outarr)
         # Persist the het-SNP count per segment alongside the median BAF.
         # `export vcf` surfaces this as the BAFN INFO field so downstream
         # consumers can weight LOH evidence by sample support.
         hets = variants.heterozygous()
-        if len(hets) and len(outarr):
-            hets = hets.add_columns(_one=np.ones(len(hets), dtype=int))
-            outarr["nbaf"] = (
-                hets.into_ranges(outarr, "_one", 0, np.sum).astype(int).to_numpy()
-            )
-        else:
-            outarr["nbaf"] = 0
+        hets = hets.add_columns(_one=np.ones(len(hets), dtype=int))
+        outarr["nbaf"] = (
+            hets.into_ranges(outarr, "_one", 0, np.sum).astype(int).to_numpy()
+        )
 
     if purity and purity < 1.0:
         if method == "clonal":
@@ -204,7 +203,7 @@ def do_call(
         outarr["log2"] = log2_ratios(
             outarr, absolutes, ploidy, is_haploid_x_reference, diploid_parx_genome
         )
-        if variants:
+        if variants is not None:
             # Rescale b-allele frequencies for purity
             outarr["baf"] = rescale_baf(purity, outarr["baf"])
     elif method == "clonal":
