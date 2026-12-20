@@ -74,7 +74,9 @@ def do_segmentation(
         'cbs' and 'haar' use 0.0001 and the HMM methods estimate the window
         width from the data.
     variants : VariantArray, optional
-        Variant allele frequencies to incorporate into HMM segmentation.
+        Heterozygous SNPs, to segment by allele frequency as well as log2 ratio.
+        If none of them is informative, the segments are the same as without
+        variants.
     skip_low : bool, optional
         Skip bins with low coverage. Default is False.
     skip_outliers : int, optional
@@ -216,7 +218,7 @@ def do_segmentation(
             rstr = [next(r_dframe_iter)]  # type: ignore[arg-type]
             rstr.extend(r[r.index("\n") + 1 :] for r in r_dframe_iter)
             rstr = "".join(rstr)
-        cna = cnarr.concat(rets)
+        cna = cnarr.concat(rets)  # type: ignore[arg-type]
 
     cna.sort_columns()  # type: ignore[union-attr]
     if save_dataframe:
@@ -414,7 +416,7 @@ def _do_segmentation(
         if save_dataframe:
             return segarr, seg_out
         return segarr
-    if variants and method not in _HMM_METHODS:
+    if variants is not None and method not in _HMM_METHODS:
         # ('hmm*' models BAF jointly in segment_hmm, so it's excluded here.)
         if method != "haar":
             # CBS and 'none': re-segment the variant allele

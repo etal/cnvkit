@@ -225,6 +225,42 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(svtypes, {"DUP", "DEL"})  # tr95t has both gains and losses
         self.assertGreater(len(set(fold_changes)), 1)  # not a stuck/degenerate value
 
+    def test_export_vcf_no_loh_where_under_two_copies_are_expected(self):
+        """An absent chrY or a single chrX has not lost an allele.
+
+        With ``call -v``, a segment with 0 copies has cn1 = cn2 = 0. A segment
+        with 1 copy has cn1 = 1 and cn2 = 0 if it has a b-allele frequency.
+        """
+        columns = ["chromosome", "start", "end", "gene", "log2", "probes"]
+        columns += ["cn", "cn1", "cn2", "baf", "nbaf"]
+
+        def emitted(is_sample_female, *rows):
+            """Chromosome, ALT and presence of the LOH flag in each record."""
+            cns = cnary.CopyNumArray.from_rows(rows, columns, {"sample_id": "T1"})
+            _header, body = export.export_vcf(cns, 2, False, None, is_sample_female)
+            records = [
+                ln.split("\t") for ln in body.splitlines() if not ln.startswith("#")
+            ]
+            return [(r[0], r[4], "LOH" in r[7].split(";")) for r in records]
+
+        autosomal_loh = ("chr1", 1000, 2000, "-", 0.0, 50, 2, 2, 0, 1.0, 30)
+        two_x = ("chrX", 1000, 2000, "-", 0.0, 50, 2, 2, 0, 1.0, 30)
+        one_x = ("chrX", 1000, 2000, "-", -1.0, 50, 1, 1, 0, 0.6, 3)
+        no_y = ("chrY", 1000, 2000, "-", -9.0, 50, 0, 0, 0, np.nan, 0)
+        one_y = ("chrY", 1000, 2000, "-", -1.0, 50, 1, 1, 0, 0.6, 3)
+        self.assertEqual(
+            emitted(True, autosomal_loh, two_x, no_y),
+            [("chr1", "<CNV>", True), ("chrX", "<CNV>", True)],
+        )
+        self.assertEqual(emitted(True, one_x), [("chrX", "<DEL>", True)])
+        self.assertEqual(
+            emitted(False, autosomal_loh, one_x, one_y), [("chr1", "<CNV>", True)]
+        )
+        self.assertEqual(
+            emitted(False, two_x, no_y),
+            [("chrX", "<DUP>", False), ("chrY", "<DEL>", False)],
+        )
+
     def test_export_vcf_loh_allele_specific_fields(self):
         """VCF export surfaces allele-specific CN and BAF for LOH evidence (#892).
 

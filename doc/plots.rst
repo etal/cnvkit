@@ -220,7 +220,9 @@ When a matched normal sample is available, LOH evidence is restricted to loci
 that are heterozygous in the normal and homozygous in the tumor -- the
 stricter T/N-aware definition. In tumor-only flows the selector falls back to
 any tumor-homozygous locus, with the caveat that true germline-homozygous
-positions are then indistinguishable from LOH-induced homozygosity.
+positions are then indistinguishable from LOH-induced homozygosity. The overlays
+are also drawn where no SNP is heterozygous, as on a chromosome with complete LOH
+in a tumor-only VCF.
 
 Equal-width bins
 ~~~~~~~~~~~~~~~~

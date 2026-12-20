@@ -23,6 +23,7 @@ from cnvlib.segmentation.hmm import (
     variants_in_segment,
 )
 from cnvlib.vary import VariantArray
+from skgenome import tabio
 
 logging.basicConfig(level=logging.ERROR, format="%(message)s")
 
@@ -444,6 +445,57 @@ class VariantsInSegmentTests(unittest.TestCase):
         self.assertGreaterEqual(len(result), 2)
         self.assertEqual(result.iloc[0]["start"], 0)
         self.assertEqual(result.iloc[-1]["end"], 200000)
+
+
+class NoAlleleEvidenceTests(unittest.TestCase):
+    """Segmentation with a VCF that says nothing about allelic balance.
+
+    The log2 ratios are then the only evidence, so the segments should be those
+    found without a VCF.
+    """
+
+    def setUp(self):
+        self.cnarr = tabio.read("formats/amplicon.cnr", into=CNA)
+        # One SNP in every 10th bin
+        bins = self.cnarr.data[::10]
+        snps = _make_variant_array(
+            bins["chromosome"].tolist(),
+            bins["start"].tolist(),
+            (bins["start"] + 1).tolist(),
+            0.5,
+        ).add_columns(zygosity=0.5, depth=20, alt_count=10)
+        self.assertGreater(snps.baf_counts_by_ranges(self.cnarr)[1].sum(), 0)
+        self.uninformative = {
+            "no SNPs": snps[:0],
+            "only homozygous SNPs": snps.add_columns(
+                zygosity=1.0, alt_freq=1.0, alt_count=20
+            ),
+            "SNPs outside the bins": snps.add_columns(chromosome="chrUn"),
+        }
+
+    def _segment(self, method, variants):
+        return segmentation.do_segmentation(
+            self.cnarr.copy(), method, variants=variants, processes=1
+        ).data
+
+    def test_hmm(self):
+        """An allele-specific state space would change the transitions."""
+        for method in ("hmm", "hmm-tumor", "hmm-germline"):
+            expected = self._segment(method, None)
+            for label, variants in self.uninformative.items():
+                with self.subTest(method=method, variants=label):
+                    pd.testing.assert_frame_equal(
+                        self._segment(method, variants), expected
+                    )
+
+    def test_other_methods_write_missing_baf(self):
+        for method in ("none", "haar"):
+            expected = self._segment(method, None)
+            for label, variants in self.uninformative.items():
+                with self.subTest(method=method, variants=label):
+                    result = self._segment(method, variants)
+                    self.assertTrue(result.pop("baf").isna().all())
+                    pd.testing.assert_frame_equal(result, expected)
 
 
 class VariantReSegmentationOrderTests(unittest.TestCase):

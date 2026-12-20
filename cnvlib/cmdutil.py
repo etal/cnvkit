@@ -131,6 +131,13 @@ def load_het_snps(
     zygosity_freq: float | None = None,
     tumor_boost: bool = False,
 ) -> VariantArray:
+    """Load the heterozygous germline SNPs of a sample from a VCF.
+
+    Returns None if `vcf_fname` is None, i.e. no VCF was given, and an empty
+    array if the VCF has no usable heterozygous SNPs. The functions that use the
+    result treat the two differently: an empty array gives output with missing
+    b-allele frequencies, not output without them.
+    """
     if vcf_fname is None:
         return None  # type: ignore[return-value,unreachable]
     varr = tabio.read(
@@ -156,45 +163,19 @@ def load_het_snps(
                 + "based on T/N genotypes",
             )
         varr = varr[~somatic_idx]
-    # Count chrX SNPs (and chrX hets) BEFORE the global het filter, so the
-    # downstream chrX-het-density confirmer (verify_sample_sex with VCF, #341)
-    # has both numerator and denominator. Detect the chrX label via
-    # skgenome's context-aware classifier rather than an inline regex.
+    hets = varr.heterozygous()  # type: ignore[attr-defined]
+    logging.info("Kept %d heterozygous of %d VCF records", len(hets), len(varr))
+    # Count the chrX SNPs before and after the het filter, so verify_sample_sex
+    # can test the chrX het density (#341). An assembly without a recognized
+    # chrX has the label None, which matches no SNPs.
     chrx_label, _ = infer_sex_chrom_labels(set(varr.chromosome.unique()))
-    if chrx_label is not None:
-        on_chrx = varr.chromosome == chrx_label
-        n_chrx_total = int(on_chrx.sum())
-        # Match VariantArray.heterozygous()'s column-selection: when a matched
-        # normal VCF is loaded both ``zygosity`` (tumor) and ``n_zygosity``
-        # (normal) are present, and the germline-het signal lives in the
-        # normal. Use the same precedence so the binomial test's numerator
-        # comes from the same population the het-filter would have selected.
-        if "n_zygosity" in varr:
-            zyg = varr["n_zygosity"]
-        elif "zygosity" in varr:
-            zyg = varr["zygosity"]
-        else:
-            zyg = None
-        if zyg is not None:
-            n_chrx_het = int((on_chrx & (zyg != 0.0) & (zyg != 1.0)).sum())
-        else:
-            n_chrx_het = 0
-    else:
-        n_chrx_total = 0
-        n_chrx_het = 0
-
-    orig_len = len(varr)
-    varr = varr.heterozygous()  # type: ignore[attr-defined]
-    logging.info("Kept %d heterozygous of %d VCF records", len(varr), orig_len)
-    _warn_if_baf_input_suspicious(varr["alt_freq"] if "alt_freq" in varr else None)
+    hets.meta["chrx_snp_total"] = int((varr.chromosome == chrx_label).sum())
+    hets.meta["chrx_het_count"] = int((hets.chromosome == chrx_label).sum())
+    _warn_if_baf_input_suspicious(hets["alt_freq"])
     # TODO use/explore tumor_boost option
     if tumor_boost:
-        varr["alt_freq"] = varr.tumor_boost()
-    # Stash the pre-filter chrX counts so verify_sample_sex can run the
-    # chrX-het-density confirmer below.
-    varr.meta["chrx_snp_total"] = n_chrx_total
-    varr.meta["chrx_het_count"] = n_chrx_het
-    return varr  # type: ignore[no-any-return]
+        hets["alt_freq"] = hets.tumor_boost()
+    return hets  # type: ignore[no-any-return]
 
 
 def _partition_snp_extras(
@@ -301,21 +282,21 @@ def load_snp_subsets(
     return het, loh, somatic
 
 
-def _warn_if_baf_input_suspicious(alt_freqs: pd.Series | None) -> None:
+def _warn_if_baf_input_suspicious(alt_freqs: pd.Series) -> None:
     """Log warnings when the heterozygous-SNP set looks unfit for BAF analysis.
 
     Triggered for three scenarios that commonly produce nonsensical or missing
     downstream BAF and allele-specific copy number values:
 
-    - No heterozygous variants survive filtering (somatic-only VCF, wrong
-      sample IDs, or empty input).
+    - No heterozygous variants survive filtering (somatic-only or
+      homozygous-only VCF, wrong sample IDs, or empty input).
     - No variant has a known allele frequency (e.g. a VCF without AD or
       another allele-count field).
     - The median allele frequency is far from 0.5, indicating the variants
       are unlikely to be heterozygous germline SNPs (e.g. somatic variants
-      lacking a SOMATIC INFO tag, homozygous-only VCF).
+      lacking a SOMATIC INFO tag).
     """
-    if alt_freqs is None or len(alt_freqs) == 0:
+    if len(alt_freqs) == 0:
         logging.warning(
             "No heterozygous variants remain after filtering. BAF and "
             "allele-specific copy number cannot be computed. Check that "

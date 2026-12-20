@@ -476,7 +476,7 @@ def edge_losses(target_sizes: ndarray, insert_size: int) -> ndarray:
     small_mask = target_sizes < insert_size
     t_small = target_sizes[small_mask]
     losses[small_mask] -= (insert_size - t_small) ** 2 / (2 * insert_size * t_small)
-    return losses
+    return losses  # type: ignore[no-any-return]
 
 
 def edge_gains(target_sizes: ndarray, gap_sizes: ndarray, insert_size: int) -> ndarray:

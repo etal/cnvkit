@@ -294,8 +294,8 @@ def _allele_count_tables(
     log-likelihood is the sum over its SNPs, scaled down to the weight of
     `SNP_CAP` SNPs and multiplied by `baf_weight`.
 
-    Returns an array of shape (dispersions, segments, BAF grid), or None if the
-    variants have no read counts or none fall within the segments.
+    Returns an array of shape (dispersions, segments, BAF grid), or None if no
+    heterozygous SNP with read counts falls within the segments.
     """
     if "alt_count" not in variants or "depth" not in variants:
         logging.warning(
