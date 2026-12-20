@@ -71,19 +71,19 @@ class VariantArrayTests(unittest.TestCase):
 
         np.nanmedian warns 'Mean of empty slice' on an all-NaN slice under
         older numpy; with pytest's filterwarnings=error that breaks the build
-        (the 3.11-min job). _mirrored_baf must short-circuit before calling
+        (the 3.11-min job). mirrored_baf must short-circuit before calling
         .median() on such a slice.
         """
         vals = pd.Series([np.nan, np.nan, np.nan])
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            out = vary._mirrored_baf(vals)
+            out = vary.mirrored_baf(vals)
         self.assertEqual(len(out), len(vals))
         self.assertTrue(out.isna().all())
         # A partially-NaN slice still mirrors normally (median over real values)
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            mixed = vary._mirrored_baf(pd.Series([np.nan, 0.2, 0.3]))
+            mixed = vary.mirrored_baf(pd.Series([np.nan, 0.2, 0.3]))
         self.assertTrue(math.isnan(mixed.iloc[0]))
         # median 0.25 < 0.5 -> below-half branch (0.5 - shift); both already minor
         self.assertAlmostEqual(mixed.iloc[1], 0.2)
@@ -197,6 +197,25 @@ class VariantArrayTests(unittest.TestCase):
         self.assertEqual(list(out["zygosity"]), [0.0, 0.5, 1.0])
         # Original is unmodified (method copies)
         self.assertEqual(list(varr["zygosity"]), [0.5, 0.5, 0.5])
+
+    def test_zygosity_from_freq_keeps_genotypes_without_a_frequency(self):
+        """An unknown allele frequency says nothing about the genotype."""
+        unknown = [np.nan] * 3
+        genotypes = [0.0, 0.5, 1.0]
+        varr = self._make_varr(
+            alt_freq=[*unknown, 0.5],
+            zygosity=[*genotypes, 1.0],
+            n_alt_freq=[0.5, *unknown],
+            n_zygosity=[0.0, *genotypes],
+        )
+        out = varr.zygosity_from_freq(het_freq=0.25, hom_freq=0.75)
+        self.assertEqual(list(out["zygosity"]), [*genotypes, 0.5])
+        self.assertEqual(list(out["n_zygosity"]), [0.5, *genotypes])
+
+    def test_zygosity_from_freq_of_an_empty_array(self):
+        """A VCF without records has no genotypes to replace."""
+        varr = tabio.read("formats/blank.vcf", "vcf", into=vary.VariantArray)
+        self.assertEqual(len(varr.zygosity_from_freq(0.25, 0.75)), 0)
 
 
 class ChrXHetDensityTests(unittest.TestCase):

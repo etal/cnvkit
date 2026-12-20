@@ -59,7 +59,7 @@ class VariantArray(GenomicArray):
             return pd.Series(np.repeat(np.nan, len(ranges)), index=ranges.data.index)
 
         def summarize(vals):
-            mirrored = _mirrored_baf(vals, above_half)
+            mirrored = mirrored_baf(vals, above_half)
             # A bin whose het SNPs all lack allele frequencies (NaN) has no
             # usable BAF; return NaN directly rather than letting np.nanmedian
             # warn on an all-NaN slice (#407).
@@ -113,8 +113,9 @@ class VariantArray(GenomicArray):
     def zygosity_from_freq(self, het_freq=0.0, hom_freq=1.0):
         """Set zygosity (genotype) according to allele frequencies.
 
-        Creates or replaces 'zygosity' column if 'alt_freq' column is present,
-        and 'n_zygosity' if 'n_alt_freq' is present.
+        Replaces the values of the 'zygosity' column according to 'alt_freq',
+        and of 'n_zygosity', if present, according to 'n_alt_freq'. A variant
+        whose allele frequency is unknown (NaN) keeps its genotype.
 
         Parameters
         ----------
@@ -133,8 +134,9 @@ class VariantArray(GenomicArray):
             ("n_alt_freq", "n_zygosity"),
         ):
             if zyg_key in self:
-                zyg = np.repeat(0.5, len(self))
+                zyg = self[zyg_key].to_numpy(dtype=np.float64, copy=True)
                 vals = self[freq_key].to_numpy()
+                zyg[vals >= het_freq] = 0.5
                 zyg[vals >= hom_freq] = 1.0
                 zyg[vals < het_freq] = 0.0
                 self[zyg_key] = zyg
@@ -183,7 +185,7 @@ class VariantArray(GenomicArray):
             alt_freq = self.tumor_boost()
         else:
             alt_freq = self["alt_freq"]
-        return _mirrored_baf(alt_freq, above_half)
+        return mirrored_baf(alt_freq, above_half)
 
     def tumor_boost(self):
         """TumorBoost normalization of tumor-sample allele frequencies.
@@ -200,7 +202,12 @@ class VariantArray(GenomicArray):
         return _tumor_boost(self["alt_freq"].values, self["n_alt_freq"].values)
 
 
-def _mirrored_baf(vals: pd.Series, above_half: bool | None = None) -> pd.Series:
+def mirrored_baf(vals: pd.Series, above_half: bool | None = None) -> pd.Series:
+    """Flip allele frequencies to the same side of 0.5.
+
+    The side is above 0.5 if `above_half` is true, below if it is false, or that
+    of the median value if it is None.
+    """
     shift = (vals - 0.5).abs()
     if above_half is None:
         if vals.isna().all():

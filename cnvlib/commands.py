@@ -230,7 +230,8 @@ def add_snp_vcf_args(
         type=float,
         const=0.25,
         help="""Ignore VCF's genotypes (GT field) and instead infer zygosity from allele
-                frequencies. [Default if used without a number: %(const)s]""",
+                frequencies, except for variants without allele read counts.
+                [Default if used without a number: %(const)s]""",
     )
 
 

@@ -12,6 +12,7 @@ import pandas as pd
 from skgenome.combiners import join_strings
 
 from .descriptives import weighted_median
+from .vary import mirrored_baf
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -132,7 +133,10 @@ def squash_region(cnarr: DataFrame) -> DataFrame:
 
     All columns present in the input are preserved.  Core columns (chromosome,
     start, end, log2, gene, probes, weight) and well-known optional columns
-    (depth, baf, cn, cn1/cn2, p_bintest) use purpose-built aggregation.  Any
+    (depth, baf, nbaf, cn, cn1/cn2, p_bintest) use purpose-built aggregation.
+    Rows without heterozygous SNPs have no baf, cn1 or cn2, and do not affect
+    those of the merged region; nbaf, the number of these SNPs, is summed.  The
+    baf values are mirrored to the same side of 0.5 and then averaged.  Any
     remaining numeric columns (e.g. segmetrics columns like ``sem``, ``ci_lo``,
     ``ci_hi``, ``stdev``) are aggregated via weighted average so that
     downstream filters can still use them after a prior filter has merged
@@ -143,12 +147,10 @@ def squash_region(cnarr: DataFrame) -> DataFrame:
     valid_wt = ~np.isnan(wt)
     region_weight = float(np.nansum(wt))
 
-    def _wavg(col: str) -> float:
-        if region_weight > 0 and valid_wt.any():
-            return float(
-                np.average(cnarr[col].to_numpy()[valid_wt], weights=wt[valid_wt])
-            )
-        return float(np.mean(cnarr[col]))
+    def _wavg(values: Series, rows: NDArray[np.bool_] = valid_wt) -> float:
+        if wt[rows].sum() > 0:
+            return float(np.average(values.to_numpy()[rows], weights=wt[rows]))
+        return float(np.mean(values))
 
     out: dict = {
         "chromosome": [cnarr["chromosome"].iat[0]],
@@ -157,26 +159,30 @@ def squash_region(cnarr: DataFrame) -> DataFrame:
         "start": cnarr["start"].min(),
         "end": cnarr["end"].max(),
     }
-    out["log2"] = _wavg("log2")
+    out["log2"] = _wavg(cnarr["log2"])
     out["gene"] = join_strings(cnarr["gene"])
     out["probes"] = cnarr["probes"].sum() if "probes" in cnarr else len(cnarr)
     out["weight"] = region_weight
     if "depth" in cnarr:
-        out["depth"] = _wavg("depth")
+        out["depth"] = _wavg(cnarr["depth"])
     if "baf" in cnarr:
-        out["baf"] = _wavg("baf")
+        # Equal allelic imbalance can appear on either side of 0.5
+        baf = mirrored_baf(cnarr["baf"])
+        out["baf"] = _wavg(baf, valid_wt & baf.notna().to_numpy())
+    if "nbaf" in cnarr:
+        out["nbaf"] = cnarr["nbaf"].sum(min_count=1)
     if "cn" in cnarr:
-        if region_weight > 0 and valid_wt.any():
+        if region_weight > 0:
             cn_arr = cnarr["cn"].to_numpy()
             out["cn"] = weighted_median(cn_arr[valid_wt], wt[valid_wt])
         else:
             out["cn"] = np.median(cnarr["cn"])
         if "cn1" in cnarr:
-            if region_weight > 0 and valid_wt.any():
+            if region_weight > 0:
                 cn1_arr = cnarr["cn1"].to_numpy()
                 out["cn1"] = weighted_median(cn1_arr[valid_wt], wt[valid_wt])
             else:
-                out["cn1"] = np.median(cnarr["cn1"])
+                out["cn1"] = cnarr["cn1"].median()
             out["cn2"] = out["cn"] - out["cn1"]
     if "p_bintest" in cnarr:
         out["p_bintest"] = cnarr["p_bintest"].max()
@@ -187,7 +193,7 @@ def squash_region(cnarr: DataFrame) -> DataFrame:
         if col in handled:
             continue
         if pd.api.types.is_numeric_dtype(cnarr[col]):
-            out[col] = _wavg(col)
+            out[col] = _wavg(cnarr[col])
         else:
             out[col] = cnarr[col].iat[0]
 

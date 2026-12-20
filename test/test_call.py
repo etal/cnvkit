@@ -1021,6 +1021,115 @@ class NoHeterozygousSnpsTests(unittest.TestCase):
                 args.func(args)
 
 
+class UnknownAlleleCountsTests(unittest.TestCase):
+    """Variants without allele counts (no AD or equivalent).
+
+    Their allele frequency is unknown. With ``--zygosity-freq``, and for a
+    matched normal whose genotypes are all 0/0, they keep the genotype given in
+    the VCF. They do not support the BAF of a segment.
+    """
+
+    _HEADER = (
+        "##fileformat=VCFv4.2\n"
+        "##contig=<ID=chr1,length=1000000>\n"
+        "##contig=<ID=chrX,length=1000000>\n"
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n'
+        '##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Depth">\n'
+        '##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Depths">\n'
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t"
+    )
+
+    def _load(self, samples, rows, **kwargs):
+        """Load a VCF, given sample names and (chromosome, genotypes) rows."""
+        with tempfile.NamedTemporaryFile(mode="w+t", suffix=".vcf") as tmp:
+            tmp.write(self._HEADER + "\t".join(samples) + "\n")
+            for i, (chrom, *genotypes) in enumerate(rows):
+                fields = [chrom, str(1000 * i + 500), ".", "A", "G", "50", "PASS", "."]
+                tmp.write("\t".join([*fields, "GT:DP:AD", *genotypes]) + "\n")
+            tmp.flush()
+            return cmdutil.load_het_snps(tmp.name, *samples, **kwargs)
+
+    def test_haploid_x_stays_haploid(self):
+        """Inferring genotypes adds no heterozygous SNPs, on chrX or elsewhere."""
+        rows = [("chr1", gt + ":40:.") for gt in ("0/0", "0/1", "1/1")] * 10
+        rows += [("chrX", gt + ":20:.") for gt in ("0/0", "1/1")] * 10
+        for zygosity_freq in (None, 0.25):
+            with self.subTest(zygosity_freq=zygosity_freq):
+                varr = self._load(["SAMPLE"], rows, zygosity_freq=zygosity_freq)
+                self.assertEqual(len(varr), 10)
+                self.assertEqual(varr.meta["chrx_snp_total"], 20)
+                self.assertEqual(varr.meta["chrx_het_count"], 0)
+
+    def test_call_counts_the_snps_behind_the_baf(self):
+        """nbaf leaves out the SNPs that baf does, also after merging."""
+        starts = np.arange(0, 12000, 3000)
+        segments = cnary.CopyNumArray(
+            pd.DataFrame(
+                {
+                    "chromosome": "chr1",
+                    "start": starts,
+                    "end": starts + 3000,
+                    "gene": "-",
+                    "log2": 0.0,
+                    "probes": 30,
+                    "weight": [10.0, 20.0, 30.0, 40.0],
+                }
+            )
+        )
+        rows = [("chr1", f"0/1:40:{counts}") for counts in ("20,20", ".", "20,20")]
+        rows += [("chr1", "0/1:40:.")] * 3  # None is known in the 2nd segment
+        rows += [("chr1", "0/1:40:20,20")] * 3 + [("chr1", "0/0:40:40,0")] * 3
+        varr = self._load(["SAMPLE"], rows)
+        result = call.do_call(segments, varr)
+        self.assertEqual(list(result["nbaf"]), [2, 0, 3, 0])
+        self.assertEqual(list(result["baf"].isna()), [False, True, False, True])
+        merged = call.do_call(segments, varr, merges=["cn"])
+        self.assertEqual(list(merged["nbaf"]), [5])
+        self.assertEqual(list(merged["baf"]), [0.5])
+        # Without frequencies there is no baf, and no SNP to support it
+        varr.data = varr.data.drop(columns="alt_freq")
+        with self.assertLogs(level="WARNING"):
+            result = call.do_call(segments, varr)
+        self.assertEqual(list(result["nbaf"]), [0, 0, 0, 0])
+
+    def test_all_reference_normal_with_allele_counts(self):
+        """Mutect2 writes 0/0 for the normal throughout; its allele counts tell
+        the heterozygous germline SNPs from the rest (#184)."""
+        rows = [
+            ("chr1", "0/1:40:30,10", "0/0:40:20,20"),  # germline het
+            ("chr1", "0/1:40:20,20", "0/0:40:40,0"),  # somatic
+            ("chr1", "0/1:40:2,38", "0/0:40:0,40"),  # germline hom
+            ("chr1", "0/1:40:20,20", "0/0:40:."),  # no counts in the normal
+        ]
+        with self.assertLogs(level="WARNING") as ctx:
+            varr = self._load(["TUMOR", "NORMAL"], rows)
+        self.assertIn("inferring genotypes from allele frequency", ctx.output[0])
+        self.assertEqual(list(varr["alt_freq"]), [0.25])
+
+    def test_all_reference_normal_without_allele_counts(self):
+        """No germline SNP can be identified, so there is no BAF.
+
+        The tumor's homozygous SNPs must not be read as BAF evidence: their
+        frequencies near 0 or 1 would indicate loss of heterozygosity.
+        """
+        rows = [
+            ("chr1", "0/1:40:20,20", "0/0:40:."),
+            ("chr1", "1/1:40:0,40", "0/0:40:."),
+        ]
+        with self.assertLogs(level="WARNING") as ctx:
+            varr = self._load(["TUMOR", "NORMAL"], rows)
+        self.assertEqual(len(varr), 0)
+        self.assertIn("no allele read counts", ctx.output[0])
+        self.assertNotIn("inferring", "".join(ctx.output))
+
+    def test_no_records_with_a_matched_normal(self):
+        """An empty file says nothing about the normal's genotypes."""
+        with self.assertLogs(level="WARNING") as ctx:
+            varr = self._load(["TUMOR", "NORMAL"], [])
+        self.assertEqual(len(varr), 0)
+        self.assertNotIn("normal sample's genotypes", "".join(ctx.output))
+
+
 class BafLocusFilterTests(unittest.TestCase):
     """Tests for ``cmdutil._drop_unusable_baf_loci``.
 
