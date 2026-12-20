@@ -107,6 +107,11 @@ The ``-m kde`` method of earlier releases is now an alias of the default
 ``-m likelihood`` method, and will be removed in CNVkit 1.0. Using ``-m kde``
 logs a warning.
 
+The ``hmm`` and ``hmm-tumor`` methods of :ref:`segment` also estimate purity and
+ploidy, with a different model, and their ``--purity-output`` option writes a
+table in the same format. The scores in that table are not comparable with
+those of the ``purity`` command.
+
 
 .. _rna-purity:
 

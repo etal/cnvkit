@@ -721,7 +721,9 @@ def segment_hmm(
     Returns
     -------
     CopyNumArray
-        Segmented copy number data (.cns format).
+        Segmented copy number data (.cns format). With the 'hmm' and
+        'hmm-tumor' methods, ``meta["purity_results"]`` holds the purity and
+        ploidy grid search, best first.
     """
     params = _method_params(method)
     max_copies = int(params["max_copies"])

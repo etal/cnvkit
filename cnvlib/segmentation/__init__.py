@@ -97,7 +97,10 @@ def do_segmentation(
     -------
     CopyNumArray or tuple
         Segmented copy number data (.cns format). If save_dataframe=True,
-        returns (segments, R dataframe string).
+        returns (segments, R dataframe string). With the 'hmm' and 'hmm-tumor'
+        methods, ``segments.meta["purity_results"]`` holds the purity and
+        ploidy grid search as a DataFrame with the columns purity, ploidy and
+        score, best first.
 
     Raises
     ------
@@ -406,7 +409,10 @@ def _do_segmentation(
         case _:
             raise ValueError(f"Unknown method {method!r}")
 
-    segarr.meta = cnarr.meta.copy()
+    # The segments take the bins' sample ID and file name, which the CBS table
+    # read from R lacks, and keep any result the method attached, such as the
+    # HMM's purity/ploidy grid search.
+    segarr.meta = segarr.meta | cnarr.meta
     if not len(segarr):
         # No segments produced -- e.g. every bin in this arm was unsegmentable
         # in R (missing chromosome or non-finite start), so DNAcopy emitted an

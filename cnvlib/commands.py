@@ -1354,12 +1354,23 @@ def _cmd_segment(args: argparse.Namespace) -> None:
         logging.info("Wrote %s", args.dataframe)
     else:
         segments = results
-    if args.purity_output and hasattr(segments, "meta"):
-        purity_results = segments.meta.get("purity_results")
-        if purity_results is not None:
-            purity_results.to_csv(args.purity_output, sep="\t", index=False)
-            logging.info("Wrote purity/ploidy estimates to %s", args.purity_output)
     tabio.write(segments, args.output or segments.sample_id + ".cns")
+    if args.purity_output:
+        purity_results = segments.meta.get("purity_results")
+        if purity_results is None:
+            logging.warning(
+                "Not writing --purity-output %s: segmentation with method %r "
+                "made no purity/ploidy estimate.",
+                args.purity_output,
+                args.method,
+            )
+        else:
+            # Written to 6 significant digits, like the 'purity' command's
+            # output. At full precision, floating-point residue in the grid can
+            # put a purity just above 1 (1.0000000000000002), which
+            # 'call --purity-file' rejects.
+            write_dataframe(args.purity_output, purity_results)
+            logging.info("Wrote purity/ploidy estimates to %s", args.purity_output)
 
 
 P_segment = AP_subparsers.add_parser("segment", help=_cmd_segment.__doc__)
@@ -1432,8 +1443,10 @@ P_segment.add_argument(
 P_segment.add_argument(
     "--purity-output",
     metavar="FILENAME",
-    help="""Output file for purity/ploidy estimates (TSV). Only used with HMM
-            methods. Contains columns: purity, ploidy, score.""",
+    help="""Output file for the purity/ploidy grid search (TSV). Columns:
+            purity, ploidy, score. Rows are sorted best first, and 'call
+            --purity-file' reads the first row. Only the 'hmm' and 'hmm-tumor'
+            methods estimate purity and ploidy.""",
 )
 add_diploid_parx_genome(P_segment)
 
@@ -1619,8 +1632,9 @@ P_call.add_argument(
     "--purity-file",
     metavar="FILENAME",
     help="""Tab-separated file with columns 'purity', 'ploidy', and 'score'
-            (e.g. output of the 'purity' command). Uses values from the first
-            data row. Overrides --purity and --ploidy.""",
+            (e.g. output of the 'purity' command or of 'segment
+            --purity-output'). Uses values from the first data row. Overrides
+            --purity and --ploidy.""",
 )
 P_call.add_argument(
     "--drop-low-coverage",
