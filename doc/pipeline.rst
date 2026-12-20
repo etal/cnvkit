@@ -1342,7 +1342,10 @@ appropriately. For example, "probes" and "nbaf" are summed, while "log2" and
 out segments without a value, and mirrors the other values to the same side of
 0.5, since 0.1 and 0.9 indicate the same allelic imbalance. Segments on different
 chromosomes or with different allele-specific copy number values will not be
-merged, even if the total copy number is the same.
+merged, even if the total copy number is the same. A segment without
+heterozygous SNPs has no allele-specific copy numbers. It is merged with its
+neighbors where their values agree, or where only one neighbor has values.
+Between neighbors whose values differ, it remains a separate segment.
 
 
 .. _bintest:

@@ -135,10 +135,10 @@ class SegfiltersTests(unittest.TestCase):
         self.assertEqual(len(out), 3)
         self.assertEqual(out["probes"].sum(), 3)
 
-    def _squash_alleles(self, **columns):
-        """Merge segments that carry allele-specific columns."""
-        n_rows = len(columns["weight"])
-        table = pd.DataFrame(
+    @staticmethod
+    def _segment_table(n_rows, **columns):
+        """Adjacent segments on one chromosome with the given columns."""
+        return pd.DataFrame(
             {
                 "chromosome": "chr1",
                 "start": np.arange(n_rows) * 1000,
@@ -149,6 +149,10 @@ class SegfiltersTests(unittest.TestCase):
                 **columns,
             }
         )
+
+    def _squash_alleles(self, **columns):
+        """Merge segments that carry allele-specific columns."""
+        table = self._segment_table(len(columns["weight"]), **columns)
         result = segfilters.squash_region(table)
         self.assertEqual(len(result), 1)
         return result.iloc[0]
@@ -221,36 +225,42 @@ class SegfiltersTests(unittest.TestCase):
         self.assertEqual(result["end"].iat[0], 400)
 
     def test_squash_by_groups_cn1_cn2_nan(self):
-        """Allele-specific squash splits on known cn1/cn2 changes but treats
-        NaN (missing BAF) as 'no change', matching legacy grouping (#677).
-
-        Without this, the adjacency check would split every NaN row off on its
-        own (NaN != NaN), changing .cns output for `call`/`ampdel` on segments
-        that lack BAF data (call sets cn1/cn2 = NaN there).
-        """
-        base = {
-            "chromosome": ["chr1"] * 4,
-            "start": [0, 100, 200, 300],
-            "end": [100, 200, 300, 400],
-            "gene": ["-"] * 4,
-            "log2": [0.0] * 4,
-            "probes": [1, 1, 1, 1],
-            "weight": [1.0] * 4,
-            "cn": [2, 2, 2, 2],
-        }
-        # A known cn1/cn2 change in the middle splits into 2 segments.
-        known = cnary.CopyNumArray(
-            pd.DataFrame({**base, "cn1": [1, 1, 2, 2], "cn2": [1, 1, 0, 0]})
-        )
-        out = segfilters.squash_by_groups(known, known["cn"])
-        self.assertEqual(len(out), 2)
-        # All-NaN cn1/cn2 (no BAF) stays merged into 1 segment, not 4.
-        allnan = cnary.CopyNumArray(
-            pd.DataFrame({**base, "cn1": [np.nan] * 4, "cn2": [np.nan] * 4})
-        )
-        out_nan = segfilters.squash_by_groups(allnan, allnan["cn"])
-        self.assertEqual(len(out_nan), 1)
-        self.assertTrue((out_nan.start < out_nan.end).all())
+        """Allele-specific squash splits on known cn1/cn2 changes.  A segment
+        without them (no BAF) joins its neighbors where their known values agree
+        rather than being split off on its own (#677); between known values
+        that differ, it has no evidence for either and stays separate."""
+        nan = np.nan
+        for cn, cn1, expect in (
+            ([2, 2, 2, 2], [1, 1, 2, 2], [2, 2]),
+            ([2, 2, 2, 2], [nan, nan, nan, nan], [4]),
+            # Merged by the remaining keys
+            ([2, 2, 2], [1, nan, 1], [3]),
+            ([2, 2, 2], [nan, 1, nan], [3]),
+            ([2, 2, 2], [nan, 1, 2], [2, 1]),
+            ([2, 2, 2], [1, 2, nan], [1, 2]),
+            # Between known values that differ
+            ([2, 2, 2, 2], [1, 1, nan, 2], [2, 1, 1]),
+            ([2, 2, 2, 2], [1, nan, nan, 2], [1, 2, 1]),
+            ([2, 2, 2, 2, 2, 2, 2], [1, nan, 2, nan, 2, nan, 1], [1, 1, 3, 1, 1]),
+            # A known value in the preceding copy number level is not a flank
+            ([2, 3, 3], [2, nan, 1], [1, 2]),
+        ):
+            with self.subTest(cn=cn, cn1=cn1):
+                table = self._segment_table(
+                    len(cn),
+                    probes=1,
+                    weight=1.0,
+                    cn=cn,
+                    cn1=cn1,
+                    cn2=np.subtract(cn, cn1),
+                )
+                segments = cnary.CopyNumArray(table)
+                out = segfilters.squash_by_groups(segments, segments["cn"])
+                self.assertEqual(out["probes"].tolist(), expect)
+                # Reversing the row order reverses the grouping
+                backward = cnary.CopyNumArray(table.iloc[::-1].reset_index(drop=True))
+                out = segfilters.squash_by_groups(backward, backward["cn"])
+                self.assertEqual(out["probes"].tolist(), expect[::-1])
 
     def test_squash_by_groups_empty_and_single(self):
         """squash_by_groups handles empty and single-row input (#677)."""

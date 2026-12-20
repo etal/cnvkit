@@ -76,6 +76,10 @@ segments that likely represent the same event:
   Unlike ``--filter cn`` which only merges neutral segments, this merges all
   same-CN segments (e.g. two adjacent cn=1 losses).
 
+With a VCF (``-v``), neither ``--filter cn`` nor ``--merge cn`` merges segments
+that have different allele-specific copy numbers; see "Filtering segments"
+under :ref:`call`.
+
 Filters and merges can be combined. The order of operations is:
 
 1. Pre-CN filters (``ci``, ``sem``) — mark uncertain segments neutral
