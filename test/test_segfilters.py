@@ -176,6 +176,21 @@ class SegfiltersTests(unittest.TestCase):
                 self.assertIsInstance(row["nbaf"], (int, np.integer))
                 self.assertEqual((row["cn1"], row["cn2"]), (1, 1))
 
+    def test_squash_region_mirrors_allele_frequency(self):
+        """Segments with the same allelic imbalance can have BAFs on either
+        side of 0.5, and their average must not read as balanced."""
+        for baf, expect in (
+            ([0.1, 0.9], 0.1),
+            ([0.9, np.nan, 0.2, 0.9], 0.8667),
+            ([0.48, 0.5, 0.52], 0.4867),
+            # On one side, the plain average
+            ([0.1, 0.3], 0.2),
+            ([0.9, 0.7], 0.8),
+        ):
+            with self.subTest(baf=baf):
+                row = self._squash_alleles(weight=[1.0] * len(baf), baf=baf)
+                self.assertAlmostEqual(row["baf"], expect, places=4)
+
     def test_squash_region_without_allele_frequency(self):
         """What is missing in every segment stays missing."""
         row = self._squash_alleles(weight=[1.0, 2.0], baf=[np.nan, np.nan], nbaf=[0, 0])

@@ -202,7 +202,7 @@ heterozygous-SNP count (``nbaf``). The VCF export surfaces these as:
   equals ``CN``. A value of ``.`` indicates the segment had no heterozygous
   SNPs supporting an allele-specific estimate.
 - ``BAF`` (INFO, Float): segment median mirrored B-allele frequency. ``0.5``
-  is balanced; values approaching ``1.0`` indicate allelic imbalance up to
+  is balanced; values approaching ``0`` or ``1`` indicate allelic imbalance up to
   full LOH.
 - ``BAFN`` (INFO, Integer): count of heterozygous SNPs supporting the BAF for
   this segment, i.e. those with a known allele frequency. Versions of CNVkit

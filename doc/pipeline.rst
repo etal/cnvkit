@@ -1339,9 +1339,10 @@ In each case, adjacent segments with the same value according to the given
 criteria are merged together and the column values are recalculated
 appropriately. For example, "probes" and "nbaf" are summed, while "log2" and
 "baf" are averaged, weighted by the segments' weights. The average "baf" leaves
-out segments without a value. Segments on different chromosomes or with different
-allele-specific copy number values will not be merged, even if the total copy
-number is the same.
+out segments without a value, and mirrors the other values to the same side of
+0.5, since 0.1 and 0.9 indicate the same allelic imbalance. Segments on different
+chromosomes or with different allele-specific copy number values will not be
+merged, even if the total copy number is the same.
 
 
 .. _bintest:

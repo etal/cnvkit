@@ -59,7 +59,7 @@ class VariantArray(GenomicArray):
             return pd.Series(np.repeat(np.nan, len(ranges)), index=ranges.data.index)
 
         def summarize(vals):
-            mirrored = _mirrored_baf(vals, above_half)
+            mirrored = mirrored_baf(vals, above_half)
             # A bin whose het SNPs all lack allele frequencies (NaN) has no
             # usable BAF; return NaN directly rather than letting np.nanmedian
             # warn on an all-NaN slice (#407).
@@ -185,7 +185,7 @@ class VariantArray(GenomicArray):
             alt_freq = self.tumor_boost()
         else:
             alt_freq = self["alt_freq"]
-        return _mirrored_baf(alt_freq, above_half)
+        return mirrored_baf(alt_freq, above_half)
 
     def tumor_boost(self):
         """TumorBoost normalization of tumor-sample allele frequencies.
@@ -202,7 +202,12 @@ class VariantArray(GenomicArray):
         return _tumor_boost(self["alt_freq"].values, self["n_alt_freq"].values)
 
 
-def _mirrored_baf(vals: pd.Series, above_half: bool | None = None) -> pd.Series:
+def mirrored_baf(vals: pd.Series, above_half: bool | None = None) -> pd.Series:
+    """Flip allele frequencies to the same side of 0.5.
+
+    The side is above 0.5 if `above_half` is true, below if it is false, or that
+    of the median value if it is None.
+    """
     shift = (vals - 0.5).abs()
     if above_half is None:
         if vals.isna().all():
