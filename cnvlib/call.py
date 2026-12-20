@@ -66,8 +66,9 @@ def do_call(
         'nbaf' (count of heterozygous SNPs supporting the BAF) are added to
         each segment, and 'cn1'/'cn2' (major/minor allele copy numbers) are
         calculated. These are missing (NaN), and 'nbaf' is 0, for segments
-        without heterozygous SNPs, also if the whole array has none. Both allele
-        copy numbers of a segment with zero copies are 0, however.
+        without heterozygous SNPs of known allele frequency, also if the whole
+        array has none. Both allele copy numbers of a segment with zero copies
+        are 0, however.
     method : str, optional
         Calling method to use. Options:
         - 'threshold': Apply log2 ratio thresholds (default)
@@ -175,12 +176,14 @@ def do_call(
         outarr["baf"] = variants.baf_by_ranges(outarr)
         # Persist the het-SNP count per segment alongside the median BAF.
         # `export vcf` surfaces this as the BAFN INFO field so downstream
-        # consumers can weight LOH evidence by sample support.
-        hets = variants.heterozygous()
-        hets = hets.add_columns(_one=np.ones(len(hets), dtype=int))
-        outarr["nbaf"] = (
-            hets.into_ranges(outarr, "_one", 0, np.sum).astype(int).to_numpy()
-        )
+        # consumers can weight LOH evidence by sample support. Like the median,
+        # it leaves out SNPs without a known allele frequency.
+        if "alt_freq" in variants:
+            hets = variants.heterozygous()
+            hets = hets.add_columns(_known=hets["alt_freq"].notna().astype(int))
+            outarr["nbaf"] = hets.into_ranges(outarr, "_known", 0, np.sum)
+        else:
+            outarr["nbaf"] = 0
 
     if purity and purity < 1.0:
         if method == "clonal":

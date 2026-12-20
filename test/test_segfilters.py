@@ -135,6 +135,56 @@ class SegfiltersTests(unittest.TestCase):
         self.assertEqual(len(out), 3)
         self.assertEqual(out["probes"].sum(), 3)
 
+    def _squash_alleles(self, **columns):
+        """Merge segments that carry allele-specific columns."""
+        n_rows = len(columns["weight"])
+        table = pd.DataFrame(
+            {
+                "chromosome": "chr1",
+                "start": np.arange(n_rows) * 1000,
+                "end": np.arange(n_rows) * 1000 + 1000,
+                "gene": "-",
+                "log2": 0.0,
+                "probes": 10,
+                **columns,
+            }
+        )
+        result = segfilters.squash_region(table)
+        self.assertEqual(len(result), 1)
+        return result.iloc[0]
+
+    def test_squash_region_allele_frequency(self):
+        """The merged BAF comes from the segments that have one, and nbaf is
+        the number of SNPs behind it."""
+        for weight, baf, expect in (
+            ([3.0, 5.0, 1.0], [0.6, np.nan, 0.8], 0.65),
+            # Without usable weights, the plain mean
+            ([0.0, 5.0, 0.0], [0.6, np.nan, 0.8], 0.7),
+            ([np.nan, np.nan, np.nan], [0.6, np.nan, 0.8], 0.7),
+        ):
+            with self.subTest(weight=weight):
+                row = self._squash_alleles(
+                    weight=weight,
+                    baf=baf,
+                    nbaf=[3, 0, 4],
+                    cn=2,
+                    cn1=[1.0, np.nan, 1.0],
+                    cn2=[1.0, np.nan, 1.0],
+                )
+                self.assertAlmostEqual(row["baf"], expect)
+                self.assertEqual(row["nbaf"], 7)
+                self.assertIsInstance(row["nbaf"], (int, np.integer))
+                self.assertEqual((row["cn1"], row["cn2"]), (1, 1))
+
+    def test_squash_region_without_allele_frequency(self):
+        """What is missing in every segment stays missing."""
+        row = self._squash_alleles(weight=[1.0, 2.0], baf=[np.nan, np.nan], nbaf=[0, 0])
+        self.assertTrue(np.isnan(row["baf"]))
+        self.assertEqual(row["nbaf"], 0)
+        # E.g. if a file with the column was joined to one without it
+        row = self._squash_alleles(weight=[1.0, 2.0], nbaf=[np.nan, np.nan])
+        self.assertTrue(np.isnan(row["nbaf"]))
+
     def test_squash_region_unsorted_span(self):
         """squash_region spans [min start, max end] (#677).
 

@@ -132,7 +132,9 @@ def squash_region(cnarr: DataFrame) -> DataFrame:
 
     All columns present in the input are preserved.  Core columns (chromosome,
     start, end, log2, gene, probes, weight) and well-known optional columns
-    (depth, baf, cn, cn1/cn2, p_bintest) use purpose-built aggregation.  Any
+    (depth, baf, nbaf, cn, cn1/cn2, p_bintest) use purpose-built aggregation.
+    Rows without heterozygous SNPs have no baf, cn1 or cn2, and do not affect
+    those of the merged region; nbaf, the number of these SNPs, is summed.  Any
     remaining numeric columns (e.g. segmetrics columns like ``sem``, ``ci_lo``,
     ``ci_hi``, ``stdev``) are aggregated via weighted average so that
     downstream filters can still use them after a prior filter has merged
@@ -143,11 +145,9 @@ def squash_region(cnarr: DataFrame) -> DataFrame:
     valid_wt = ~np.isnan(wt)
     region_weight = float(np.nansum(wt))
 
-    def _wavg(col: str) -> float:
-        if region_weight > 0 and valid_wt.any():
-            return float(
-                np.average(cnarr[col].to_numpy()[valid_wt], weights=wt[valid_wt])
-            )
+    def _wavg(col: str, rows: NDArray[np.bool_] = valid_wt) -> float:
+        if wt[rows].sum() > 0:
+            return float(np.average(cnarr[col].to_numpy()[rows], weights=wt[rows]))
         return float(np.mean(cnarr[col]))
 
     out: dict = {
@@ -164,19 +164,21 @@ def squash_region(cnarr: DataFrame) -> DataFrame:
     if "depth" in cnarr:
         out["depth"] = _wavg("depth")
     if "baf" in cnarr:
-        out["baf"] = _wavg("baf")
+        out["baf"] = _wavg("baf", valid_wt & cnarr["baf"].notna().to_numpy())
+    if "nbaf" in cnarr:
+        out["nbaf"] = cnarr["nbaf"].sum(min_count=1)
     if "cn" in cnarr:
-        if region_weight > 0 and valid_wt.any():
+        if region_weight > 0:
             cn_arr = cnarr["cn"].to_numpy()
             out["cn"] = weighted_median(cn_arr[valid_wt], wt[valid_wt])
         else:
             out["cn"] = np.median(cnarr["cn"])
         if "cn1" in cnarr:
-            if region_weight > 0 and valid_wt.any():
+            if region_weight > 0:
                 cn1_arr = cnarr["cn1"].to_numpy()
                 out["cn1"] = weighted_median(cn1_arr[valid_wt], wt[valid_wt])
             else:
-                out["cn1"] = np.median(cnarr["cn1"])
+                out["cn1"] = cnarr["cn1"].median()
             out["cn2"] = out["cn"] - out["cn1"]
     if "p_bintest" in cnarr:
         out["p_bintest"] = cnarr["p_bintest"].max()

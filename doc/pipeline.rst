@@ -1313,7 +1313,8 @@ Allele frequencies and counts
 
 If a VCF file is given using the ``-v``/``--vcf`` option, then for each segment
 containing SNVs in the VCF, an average b-allele frequency (BAF) within that
-segment is calculated and output in the "baf" column. Allele-specific integer
+segment is calculated and output in the "baf" column, and the number of
+heterozygous SNVs it is based on in the "nbaf" column. Allele-specific integer
 copy number values are inferred from the total copy number and BAF and
 output in columns "cn1" and "cn2"; allelic imbalance and LOH are apparent
 when these values differ. See :doc:`baf` for the math, VCF preparation
@@ -1336,7 +1337,9 @@ combined:
 
 In each case, adjacent segments with the same value according to the given
 criteria are merged together and the column values are recalculated
-appropriately. Segments on different chromosomes or with different
+appropriately. For example, "probes" and "nbaf" are summed, while "log2" and
+"baf" are averaged, weighted by the segments' weights. The average "baf" leaves
+out segments without a value. Segments on different chromosomes or with different
 allele-specific copy number values will not be merged, even if the total copy
 number is the same.
 

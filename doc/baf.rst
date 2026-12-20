@@ -232,8 +232,10 @@ Allelic imbalance, including copy-number-neutral loss of heterozygosity
   segment (e.g. ``2/0`` for copy-number-neutral LOH, ``1/0`` for hemizygous
   loss).
 
-If the segment had no overlapping heterozygous SNPs, the ``baf``, ``cn1``,
-and ``cn2`` columns are written as missing values (NaN).
+The ``nbaf`` column is the number of heterozygous SNPs that the segment's BAF is
+based on. If the segment had no overlapping heterozygous SNPs with a known allele
+frequency, ``nbaf`` is 0 and the ``baf``, ``cn1``, and ``cn2`` columns are written
+as missing values (NaN).
 
 
 .. _baf-troubleshooting:

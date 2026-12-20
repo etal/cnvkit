@@ -1022,11 +1022,11 @@ class NoHeterozygousSnpsTests(unittest.TestCase):
 
 
 class UnknownAlleleCountsTests(unittest.TestCase):
-    """Inferring genotypes from allele frequencies where some are unknown.
+    """Variants without allele counts (no AD or equivalent).
 
-    A record without allele counts (no AD or equivalent) has no allele
-    frequency. With ``--zygosity-freq``, and for a matched normal whose genotypes
-    are all 0/0, such a record keeps the genotype given in the VCF.
+    Their allele frequency is unknown. With ``--zygosity-freq``, and for a
+    matched normal whose genotypes are all 0/0, they keep the genotype given in
+    the VCF. They do not support the BAF of a segment.
     """
 
     _HEADER = (
@@ -1059,6 +1059,38 @@ class UnknownAlleleCountsTests(unittest.TestCase):
                 self.assertEqual(len(varr), 10)
                 self.assertEqual(varr.meta["chrx_snp_total"], 20)
                 self.assertEqual(varr.meta["chrx_het_count"], 0)
+
+    def test_call_counts_the_snps_behind_the_baf(self):
+        """nbaf leaves out the SNPs that baf does, also after merging."""
+        starts = np.arange(0, 12000, 3000)
+        segments = cnary.CopyNumArray(
+            pd.DataFrame(
+                {
+                    "chromosome": "chr1",
+                    "start": starts,
+                    "end": starts + 3000,
+                    "gene": "-",
+                    "log2": 0.0,
+                    "probes": 30,
+                    "weight": [10.0, 20.0, 30.0, 40.0],
+                }
+            )
+        )
+        rows = [("chr1", f"0/1:40:{counts}") for counts in ("20,20", ".", "20,20")]
+        rows += [("chr1", "0/1:40:.")] * 3  # None is known in the 2nd segment
+        rows += [("chr1", "0/1:40:20,20")] * 3 + [("chr1", "0/0:40:40,0")] * 3
+        varr = self._load(["SAMPLE"], rows)
+        result = call.do_call(segments, varr)
+        self.assertEqual(list(result["nbaf"]), [2, 0, 3, 0])
+        self.assertEqual(list(result["baf"].isna()), [False, True, False, True])
+        merged = call.do_call(segments, varr, merges=["cn"])
+        self.assertEqual(list(merged["nbaf"]), [5])
+        self.assertEqual(list(merged["baf"]), [0.5])
+        # Without frequencies there is no baf, and no SNP to support it
+        varr.data = varr.data.drop(columns="alt_freq")
+        with self.assertLogs(level="WARNING"):
+            result = call.do_call(segments, varr)
+        self.assertEqual(list(result["nbaf"]), [0, 0, 0, 0])
 
     def test_all_reference_normal_with_allele_counts(self):
         """Mutect2 writes 0/0 for the normal throughout; its allele counts tell
