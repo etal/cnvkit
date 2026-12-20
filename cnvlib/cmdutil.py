@@ -53,15 +53,28 @@ def _resolve_zygosity_freq(
 
     When the VCF's normal-sample genotypes are all 0/0 or missing (Mutect2
     quirk), infer zygosity from allele frequency by setting ``zygosity_freq``
-    to 0.25. Caller must pass the germline subset only (e.g. ``varr`` from a
+    to 0.25. If the normal sample has no allele frequencies either, keep the
+    genotypes, which leaves no heterozygous SNPs: nothing in the file tells the
+    germline SNPs from the somatic variants.
+
+    Caller must pass the germline subset only (e.g. ``varr`` from a
     ``skip_somatic=True`` read), so that the all-zero check reflects the
     germline rows and is not masked by interleaved somatic calls.
     """
     if (
         zygosity_freq is None
+        and len(germline_varr)
         and "n_zygosity" in germline_varr
         and not germline_varr["n_zygosity"].any()
     ):
+        if germline_varr["n_alt_freq"].isna().all():
+            if warn:
+                logging.warning(
+                    "VCF normal sample's genotypes are all 0/0 or missing, and it "
+                    "has no allele read counts (such as AD) to infer them from; "
+                    "cannot tell germline SNPs from somatic variants"
+                )
+            return None
         if warn:
             logging.warning(
                 "VCF normal sample's genotypes are all 0/0 or missing; "

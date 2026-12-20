@@ -113,8 +113,9 @@ class VariantArray(GenomicArray):
     def zygosity_from_freq(self, het_freq=0.0, hom_freq=1.0):
         """Set zygosity (genotype) according to allele frequencies.
 
-        Creates or replaces 'zygosity' column if 'alt_freq' column is present,
-        and 'n_zygosity' if 'n_alt_freq' is present.
+        Replaces the values of the 'zygosity' column according to 'alt_freq',
+        and of 'n_zygosity', if present, according to 'n_alt_freq'. A variant
+        whose allele frequency is unknown (NaN) keeps its genotype.
 
         Parameters
         ----------
@@ -133,8 +134,9 @@ class VariantArray(GenomicArray):
             ("n_alt_freq", "n_zygosity"),
         ):
             if zyg_key in self:
-                zyg = np.repeat(0.5, len(self))
+                zyg = self[zyg_key].to_numpy(dtype=np.float64, copy=True)
                 vals = self[freq_key].to_numpy()
+                zyg[vals >= het_freq] = 0.5
                 zyg[vals >= hom_freq] = 1.0
                 zyg[vals < het_freq] = 0.0
                 self[zyg_key] = zyg

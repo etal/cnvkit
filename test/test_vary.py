@@ -198,6 +198,25 @@ class VariantArrayTests(unittest.TestCase):
         # Original is unmodified (method copies)
         self.assertEqual(list(varr["zygosity"]), [0.5, 0.5, 0.5])
 
+    def test_zygosity_from_freq_keeps_genotypes_without_a_frequency(self):
+        """An unknown allele frequency says nothing about the genotype."""
+        unknown = [np.nan] * 3
+        genotypes = [0.0, 0.5, 1.0]
+        varr = self._make_varr(
+            alt_freq=[*unknown, 0.5],
+            zygosity=[*genotypes, 1.0],
+            n_alt_freq=[0.5, *unknown],
+            n_zygosity=[0.0, *genotypes],
+        )
+        out = varr.zygosity_from_freq(het_freq=0.25, hom_freq=0.75)
+        self.assertEqual(list(out["zygosity"]), [*genotypes, 0.5])
+        self.assertEqual(list(out["n_zygosity"]), [0.5, *genotypes])
+
+    def test_zygosity_from_freq_of_an_empty_array(self):
+        """A VCF without records has no genotypes to replace."""
+        varr = tabio.read("formats/blank.vcf", "vcf", into=vary.VariantArray)
+        self.assertEqual(len(varr.zygosity_from_freq(0.25, 0.75)), 0)
+
 
 class ChrXHetDensityTests(unittest.TestCase):
     """Tests for ``vary.chrx_het_density_rejects_haploid`` (#341).

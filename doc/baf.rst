@@ -125,8 +125,9 @@ needed -- and records each sample's genotype (``GT``) and allele depths
   fraction implausible there. To classify sites by allele frequency instead,
   pass ``--zygosity-freq`` (``-z``) with the lowest minor-allele fraction to
   keep: ``-z 0.1`` treats sites with an alternate-allele fraction from 0.1 up
-  to 0.9 as heterozygous. With a matched normal, the normal's genotype selects
-  the heterozygous sites, so neither problem arises.
+  to 0.9 as heterozygous. A site without allele counts keeps its genotype. With
+  a matched normal, the normal's genotype selects the heterozygous sites, so
+  neither problem arises.
 
 
 Sample identification in VCFs
@@ -292,7 +293,7 @@ and :ref:`segment` and :ref:`purity` use the log2 ratios alone. Earlier releases
 used the allele frequencies of the homozygous variants instead, which are near 0
 or 1, and so reported loss of heterozygosity in most segments containing SNPs.
 
-Two kinds of VCF can be affected although the sample has informative SNPs:
+Three kinds of VCF can be affected although the sample has informative SNPs:
 
 - **The caller reports haploid or homozygous genotypes** at sites where both
   alleles have reads. Pass ``--zygosity-freq`` (``-z``) to classify the sites by
@@ -302,6 +303,11 @@ Two kinds of VCF can be affected although the sample has informative SNPs:
   SNPs are then called homozygous in the tumor and cannot be told apart from
   SNPs that are homozygous in the germline. A matched normal is needed to
   identify them.
+- **The matched normal has no genotypes other than 0/0, and no allele counts.**
+  CNVkit then cannot tell germline SNPs from somatic variants, and logs a
+  warning. (Mutect2 also writes 0/0 for the normal sample at every site, but with
+  allele counts in ``AD``; CNVkit infers the genotypes from those, as with
+  ``-z``.)
 
 ``baf`` is 0 across (nearly) every segment
 ``````````````````````````````````````````
