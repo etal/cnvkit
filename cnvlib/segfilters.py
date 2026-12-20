@@ -62,13 +62,14 @@ def squash_by_groups(
 
     A new segment begins wherever the level changes, the chromosome (or arm, if
     `by_arm`) changes, or -- for allele-specific data -- cn1/cn2 changes.  Each
-    boundary is detected by *adjacency* (comparing a row with its predecessor),
-    so only consecutive like rows are merged.  This stays correct when the input
-    is not sorted by genomic position -- e.g. .cns files from several segmenters
-    concatenated together -- which previously collided under integer run-id
-    arithmetic and merged non-contiguous bins into segments with start > end
-    (#677).  For sorted input the grouping is identical to the legacy
-    behavior, including its NaN handling.
+    boundary is detected by *adjacency*: the chromosome or arm is compared with
+    the preceding row, and the level and cn1/cn2 with the last known value
+    before it in the same run, so only consecutive like rows are merged.  This
+    stays correct when the input is not sorted by genomic position -- e.g. .cns
+    files from several segmenters concatenated together -- which previously
+    collided under integer run-id arithmetic and merged non-contiguous bins
+    into segments with start > end (#677).  See `_changed_between_known` for
+    rows whose values are unknown.
     """
     assert cnarr.data.index.is_unique
     assert levels.index.is_unique
@@ -82,11 +83,14 @@ def squash_by_groups(
         boundary = _starts_new_run(arm_id.to_numpy())
     else:
         boundary = _starts_new_run(cnarr["chromosome"].to_numpy())
-    boundary |= _changed_between_known(levels.to_numpy())
+    boundary |= _changed_between_known(levels.to_numpy(), boundary)
     if "cn1" in cnarr:
         # Keep allele-specific CNAs separate
-        boundary |= _changed_between_known(cnarr["cn1"].to_numpy())
-        boundary |= _changed_between_known(cnarr["cn2"].to_numpy())
+        boundary = (
+            boundary
+            | _changed_between_known(cnarr["cn1"].to_numpy(), boundary)
+            | _changed_between_known(cnarr["cn2"].to_numpy(), boundary)
+        )
     data = cnarr.data.assign(_group=np.cumsum(boundary))
     data = (
         data.groupby("_group", as_index=False, group_keys=False, sort=False)[
@@ -109,19 +113,32 @@ def _starts_new_run(values: np.ndarray) -> NDArray[np.bool_]:
     return mask
 
 
-def _changed_between_known(values: np.ndarray) -> NDArray[np.bool_]:
-    """Boolean mask, True where ``values[i]`` and ``values[i - 1]`` are both
-    non-NaN and differ.  Index 0 is always False.
+def _changed_between_known(
+    values: np.ndarray, run_start: NDArray[np.bool_]
+) -> NDArray[np.bool_]:
+    """Boolean mask, True where a known value differs from the last known value
+    before it, or where unknown (NaN) values begin between two known values
+    that differ.  Comparisons stay within the blocks that begin where
+    `run_start` is True, and index 0 is always False.
 
-    NaN is treated as "no change" (matching the legacy run-length grouping), so
-    a row with an unknown value -- e.g. cn1/cn2 = NaN where BAF data is missing
-    -- is merged by the remaining keys instead of being split off on its own.
+    A row with an unknown value -- e.g. cn1/cn2 where a segment has no
+    heterozygous SNPs -- is merged by the remaining keys where the known values
+    around it agree, or where only one side has one, instead of being split off
+    on its own (#677).  Between known values that differ it has no evidence for
+    either, so it is kept separate from both.
     """
-    mask = np.zeros(len(values), dtype=bool)
-    if len(values) > 1:
-        v = values.astype(float)
-        known = ~np.isnan(v)
-        mask[1:] = (v[1:] != v[:-1]) & known[1:] & known[:-1]
+    block = np.cumsum(run_start)
+    v = pd.Series(values, dtype=float)
+    by_block = v.groupby(block)
+    # Last known value before each row, and the next known value from it on
+    before = by_block.ffill().shift().where(~run_start)
+    after = by_block.bfill()
+    # Only a known row or the first of a run of unknown rows starts a segment
+    known = v.notna().to_numpy()
+    beside_known = known.copy()
+    beside_known[1:] |= known[:-1]
+    changed = before.notna() & after.notna() & (before != after)
+    mask: NDArray[np.bool_] = changed.to_numpy() & beside_known
     return mask
 
 
