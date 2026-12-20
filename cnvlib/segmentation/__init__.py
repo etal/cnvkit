@@ -218,7 +218,7 @@ def do_segmentation(
             rstr = [next(r_dframe_iter)]  # type: ignore[arg-type]
             rstr.extend(r[r.index("\n") + 1 :] for r in r_dframe_iter)
             rstr = "".join(rstr)
-        cna = cnarr.concat(rets)
+        cna = cnarr.concat(rets)  # type: ignore[arg-type]
 
     cna.sort_columns()  # type: ignore[union-attr]
     if save_dataframe:
