@@ -74,7 +74,7 @@ A reference and a sample that were corrected with different windows do not cance
 The rule has changed between versions.
 Through CNVkit 0.9.9, both commands used a window of 0.1.
 In versions 0.9.10 to 0.9.14, ``fix`` used the rule above while ``reference`` still used 0.1.
-A reference built with one of those versions should be rebuilt before it is used with a later one.
+A reference built with version 0.9.14 or earlier was therefore corrected with a window of 0.1, and should be rebuilt before it is used with a later version.
 Where that is not possible, ``fix --smoothing-window-fraction 0.1`` matches the window of the existing reference.
 
 

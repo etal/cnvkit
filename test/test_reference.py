@@ -10,6 +10,7 @@ import shutil
 import tempfile
 import unittest
 import warnings
+from unittest import mock
 
 import pytest
 
@@ -349,8 +350,8 @@ class ReferenceTests(unittest.TestCase):
 
         Giving that fraction explicitly reproduces the default output exactly,
         on either side of the 10,000 bins where the 0.01 floor takes effect.
-        The other branch of the rule, and the fraction that 'reference' uses,
-        0.1, give different values.
+        The other branch of the rule, and 0.1, the window that 'reference'
+        used through version 0.9.14, give different values.
         """
         full_ref = cnvlib.read("formats/reference-tr.cnn")
         blank_bins = cnary.CopyNumArray([])
@@ -387,24 +388,49 @@ class ReferenceTests(unittest.TestCase):
     def test_reference_smoothing_window_fraction(self):
         """'reference' corrects each normal sample with the window of 'fix'.
 
-        With more than 10,000 bins the shared default is 0.01, so giving that
-        fraction explicitly reproduces the default reference exactly, and the
-        0.1 that 'reference' used through version 0.9.14 does not.
+        Every bias correction of every sample receives the default that 'fix'
+        would choose for that many bins, or the explicit fraction if one is
+        given. A GC column is added to the coverage files so that the
+        antitarget bins are corrected too.
         """
-        fnames = [
-            "formats/female01.targetcoverage.cnn",
-            "formats/female02.targetcoverage.cnn",
-        ]
+        tmpdir = tempfile.mkdtemp()
+        try:
+            rng = np.random.default_rng(42)
+            fnames: dict[str, list[str]] = {"target": [], "antitarget": []}
+            n_bins = {}
+            for kind in fnames:
+                gc = None
+                for sample in ("female01", "female02"):
+                    cnarr = cnvlib.read(f"formats/{sample}.{kind}coverage.cnn")
+                    if gc is None:
+                        gc = rng.uniform(0.3, 0.7, len(cnarr))
+                    cnarr["gc"] = gc
+                    fname = os.path.join(tmpdir, f"{sample}.{kind}coverage.cnn")
+                    tabio.write(cnarr, fname)
+                    fnames[kind].append(fname)
+                n_bins[kind] = len(cnarr)
 
-        def reference_log2(fraction):
-            ref = commands.do_reference(fnames, smoothing_window_fraction=fraction)
-            return ref["log2"].to_numpy()
+            def window_fractions(fraction):
+                with mock.patch.object(
+                    fix, "center_by_window", wraps=fix.center_by_window
+                ) as spy:
+                    commands.do_reference(
+                        fnames["target"],
+                        fnames["antitarget"],
+                        smoothing_window_fraction=fraction,
+                    )
+                return [used.args[1] for used in spy.call_args_list]
 
-        default_log2 = reference_log2(None)
-        self.assertGreater(len(default_log2), 10000)
-        np.testing.assert_array_equal(reference_log2(0.01), default_log2)
-        max_shift = np.abs(reference_log2(0.1) - default_log2).max()
-        self.assertGreater(max_shift, 0.01)
+            # Per sample: GC and edge for the targets, GC for the antitargets
+            expected_default = 2 * (
+                2 * [fix.default_window_fraction(n_bins["target"])]
+                + [fix.default_window_fraction(n_bins["antitarget"])]
+            )
+            self.assertNotIn(0.1, expected_default)
+            self.assertCountEqual(window_fractions(None), expected_default)
+            self.assertEqual(window_fractions(0.05), 6 * [0.05])
+        finally:
+            shutil.rmtree(tmpdir)
 
     def test_smoothing_window_fraction_range(self):
         """The option accepts only a fraction strictly between 0 and 1."""
