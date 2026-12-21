@@ -217,6 +217,19 @@ class RTests(unittest.TestCase):
         self.assertIn("chrom", rstr)  # valid stitched SEG string, no crash
 
     @pytest.mark.slow
+    def test_cbs_segments_take_bin_identity(self):
+        """CBS segments take the bins' sample ID and file name.
+
+        The SEG table read back from R has neither, so _do_segmentation must
+        copy them from the bins.
+        """
+        arm = self.tas_cnr[self.tas_cnr["chromosome"] == "chr1"]
+        segarr = segmentation._do_segmentation(arm, "cbs", None, 0.0001)
+        self.assertGreater(len(segarr), 0)
+        self.assertEqual(segarr.sample_id, "amplicon")
+        self.assertEqual(segarr.meta["filename"], arm.meta["filename"])
+
+    @pytest.mark.slow
     def test_cbs_smooth_single_bin_arm(self):
         """Issue #594: --smooth-cbs must not crash on a single-bin arm.
 

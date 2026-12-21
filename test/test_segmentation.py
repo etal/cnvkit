@@ -450,6 +450,77 @@ class FloorBinWarningTests(unittest.TestCase):
         self._assert_silent(self._synthetic({"chr1": 100}, log2))
 
 
+class PurityOutputTests(unittest.TestCase):
+    """The purity/ploidy grid search of the somatic HMM methods.
+
+    segment_hmm attaches the grid to the segments' meta, and 'segment
+    --purity-output' writes it as a table that 'call --purity-file' can read.
+    """
+
+    def setUp(self):
+        tmpdir = tempfile.TemporaryDirectory()
+        self.addCleanup(tmpdir.cleanup)
+        self.tmpdir = tmpdir.name
+        self.purity_fname = os.path.join(tmpdir.name, "purity.tsv")
+
+    def _segment_cli(self, method):
+        args = commands.parse_args(
+            [
+                "segment",
+                "formats/amplicon.cnr",
+                "-m",
+                method,
+                "--purity-output",
+                self.purity_fname,
+                "-o",
+                os.path.join(self.tmpdir, "amplicon.cns"),
+            ]
+        )
+        args.func(args)
+
+    def test_segments_carry_grid_and_bin_identity(self):
+        cnarr = cnvlib.read("formats/amplicon.cnr")
+        for method in ("hmm", "hmm-tumor"):
+            with self.subTest(method=method):
+                segments = segmentation.do_segmentation(cnarr.copy(), method)
+                grid = segments.meta["purity_results"]
+                self.assertEqual(list(grid.columns), ["purity", "ploidy", "score"])
+                self.assertTrue(grid["score"].is_monotonic_decreasing)
+                self.assertEqual(segments.sample_id, cnarr.sample_id)
+                self.assertEqual(segments.meta["filename"], cnarr.meta["filename"])
+
+    def test_writes_table_that_call_reads(self):
+        """The table reads back as the grid search that segmentation used.
+
+        On this sample the best 'hmm-tumor' grid point is purity 1, which the
+        grid computes as 1.0000000000000002 by float accumulation; written at
+        full precision, that value fails the purity range check of
+        read_purity_tsv.
+        """
+        self._segment_cli("hmm-tumor")
+        grid = segmentation.do_segmentation(
+            cnvlib.read("formats/amplicon.cnr"), "hmm-tumor"
+        ).meta["purity_results"]
+        # The file holds 6 significant digits.
+        pd.testing.assert_frame_equal(
+            pd.read_csv(self.purity_fname, sep="\t"), grid, rtol=1e-5
+        )
+        best = grid.iloc[0]
+        self.assertEqual(
+            purity.read_purity_tsv(self.purity_fname),
+            pytest.approx((best["purity"], best["ploidy"])),
+        )
+
+    def test_warns_and_writes_nothing_without_estimate(self):
+        """hmm-germline fixes purity and ploidy; the other methods ignore them."""
+        for method in ("hmm-germline", "none"):
+            with self.subTest(method=method):
+                with self.assertLogs(level="WARNING") as cm:
+                    self._segment_cli(method)
+                self.assertIn("--purity-output", "\n".join(cm.output))
+                self.assertFalse(os.path.exists(self.purity_fname))
+
+
 class TransferFieldsTests(unittest.TestCase):
     """Tests for transfer_fields and do_segmentation NaN handling."""
 

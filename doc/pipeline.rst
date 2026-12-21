@@ -1022,6 +1022,17 @@ The HMM methods ``hmm``, ``hmm-tumor`` and ``hmm-germline`` use a pure
 numpy/scipy implementation with no additional dependencies. When a VCF file
 is provided (``-v``), BAF information is jointly modeled with log2 ratios.
 
+The ``hmm`` and ``hmm-tumor`` methods segment the sample with the purity and
+ploidy that score best in their grid search. The ``--purity-output`` option
+saves that grid search, best first, in the table format of the :ref:`purity`
+command, so that it can be passed to :ref:`call`::
+
+    cnvkit.py segment Sample.cnr -m hmm-tumor -o Sample.cns --purity-output Sample.purity.tsv
+    cnvkit.py call Sample.cns --purity-file Sample.purity.tsv -o Sample.call.cns
+
+With the other methods, including ``hmm-germline``, which assumes purity 1 and
+ploidy 2, ``--purity-output`` writes no file and logs a warning.
+
 The methods ``haar`` and ``none`` do not have any additional dependencies beyond
 the basic CNVkit installation.
 
