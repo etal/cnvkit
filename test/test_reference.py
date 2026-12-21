@@ -2,6 +2,8 @@
 """Tests for the reference command (and clustering used to build references)."""
 
 import argparse
+import contextlib
+import io
 import logging
 import os
 import shutil
@@ -341,6 +343,56 @@ class ReferenceTests(unittest.TestCase):
         # Blank antitargets (WGS or amplicon)
         cnr = commands.do_fix(tgt_bins, blank_bins, ref[~is_bg])
         self.assertTrue(0 < len(cnr) <= len(tgt_bins))
+
+    def test_fix_smoothing_window_fraction(self):
+        """The default window is max(0.01, 1/sqrt(n)) of the filtered bins.
+
+        Giving that fraction explicitly reproduces the default output exactly,
+        and the fraction that 'reference' uses, 0.1, gives different values.
+        """
+        ref = cnvlib.read("formats/reference-tr.cnn")
+        ref = ref[ref["gene"] != "Background"]
+        tgt_bins = ref.copy()
+        rng = np.random.default_rng(42)
+        tgt_bins.log2 += rng.standard_normal(len(tgt_bins)) / 5
+        blank_bins = cnary.CopyNumArray([])
+
+        cnr_default = commands.do_fix(tgt_bins, blank_bins, ref)
+        # Enough bins that the default window is narrower than 0.1, and few
+        # enough that it is above the 0.01 floor
+        self.assertTrue(100 < len(cnr_default) < 10000)
+        default_fraction = len(cnr_default) ** -0.5
+        cnr_explicit = commands.do_fix(
+            tgt_bins, blank_bins, ref, smoothing_window_fraction=default_fraction
+        )
+        np.testing.assert_array_equal(
+            cnr_explicit["log2"].to_numpy(), cnr_default["log2"].to_numpy()
+        )
+
+        cnr_wide = commands.do_fix(
+            tgt_bins, blank_bins, ref, smoothing_window_fraction=0.1
+        )
+        self.assertEqual(len(cnr_wide), len(cnr_default))
+        max_shift = np.abs(
+            cnr_wide["log2"].to_numpy() - cnr_default["log2"].to_numpy()
+        ).max()
+        self.assertGreater(max_shift, 0.01)
+
+    def test_fix_smoothing_window_fraction_range(self):
+        """The 'fix' option accepts only a fraction strictly between 0 and 1."""
+        argv = ["fix", "t.cnn", "a.cnn", "-r", "ref.cnn"]
+        self.assertIsNone(commands.AP.parse_args(argv).smoothing_window_fraction)
+        args = commands.AP.parse_args([*argv, "--smoothing-window-fraction", "0.1"])
+        self.assertEqual(args.smoothing_window_fraction, 0.1)
+        for bad_value in ("0", "1", "25", "-0.1", "nan"):
+            with (
+                self.subTest(value=bad_value),
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                commands.AP.parse_args(
+                    [*argv, "--smoothing-window-fraction", bad_value]
+                )
 
     def test_fix_half_read_floor_moves_only_empty_bins(self):
         """A sample's zero-depth floor does not reach its other bins in 'fix'.

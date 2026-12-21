@@ -1235,6 +1235,16 @@ def _cmd_fix(args: argparse.Namespace) -> None:
     tabio.write(target_table, args.output or tgt_raw.sample_id + ".cnr")
 
 
+def window_fraction(text: str) -> float:
+    """Argparse type: smoothing window as a fraction of the bins, in (0, 1)."""
+    value = float(text)
+    if not 0.0 < value < 1.0:
+        raise argparse.ArgumentTypeError(
+            f"window fraction must be between 0 and 1 (exclusive), got {value}"
+        )
+    return value
+
+
 P_fix = AP_subparsers.add_parser("fix", help=_cmd_fix.__doc__)
 P_fix.add_argument("target", help="Target coverage file (.targetcoverage.cnn).")
 P_fix.add_argument(
@@ -1308,10 +1318,14 @@ P_fix.add_argument("-o", "--output", metavar="FILENAME", help="Output file name.
 add_diploid_parx_genome(P_fix)
 P_fix.add_argument(
     "--smoothing-window-fraction",
-    type=float,
+    type=window_fraction,
+    metavar="FRACTION",
     help=(
-        "If specified, sets the smoothing window fraction for rolling median bias smoothing"
-        " based on traits. Otherwise, defaults to 1/sqrt(len(data))."
+        "Width of the smoothing window for the bias corrections (see --no-gc, "
+        "--no-edge, --no-rmask), as a fraction of the number of bins, between "
+        "0 and 1. The reference command always uses 0.1. "
+        "Default: the larger of 0.01 and 1/sqrt(number of bins), calculated "
+        "separately for target and antitarget bins."
     ),
     default=None,
 )

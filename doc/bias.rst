@@ -52,6 +52,42 @@ encouraged to compare the two options on representative samples from their
 own data.
 
 
+Smoothing window
+----------------
+
+The smoother estimates the bias of each bin from a window of bins with similar
+values of the biasing trait. The width of the window is a fraction of the number
+of bins being corrected, and the two commands that correct biases choose it
+differently:
+
+- :ref:`reference` uses a window of 0.1 (10% of the bins) for each normal
+  sample.
+- :ref:`fix` uses :math:`\max(0.01, 1/\sqrt{n})` for the test sample, where
+  :math:`n` is the number of bins that pass the filters, calculated separately
+  for the target and antitarget bins. The window is therefore 0.1 for 100 bins
+  and narrows to 0.01 for 10,000 bins or more, where it holds at least 100 bins.
+  This is the default since CNVkit 0.9.10; earlier versions used 0.1 in both
+  commands.
+
+A narrow window follows the bias trend more closely where it bends, in
+particular at the extremes of GC content, where a wide window flattens the
+fitted trend and under-corrects. A wide window averages over more bins, so the
+fitted trend carries less of the sample's own noise into the corrected values,
+and it is the same window that the reference samples received.
+
+The option ``--smoothing-window-fraction`` on ``cnvkit fix`` sets the window
+for the test sample directly, for both the target and antitarget bins. On a
+panel of several thousand bins or more, where the default approaches 0.01, a
+larger value such as 0.1 can reduce the bin-level spread of the copy ratios, as
+a user reported for a panel of about 44,000 target bins. The effect
+varies between panels and is not uniform across metrics: a wider window can
+lower the spread between neighboring bins while leaving more residual trend for
+segmentation to follow. Compare the outputs of :ref:`metrics` and the number of
+segments at the default and at 0.1 on representative samples before changing
+the value in an established pipeline. The option is not available in
+:ref:`batch`, which always uses the default.
+
+
 GC content
 ----------
 

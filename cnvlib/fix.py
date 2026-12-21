@@ -26,7 +26,7 @@ def do_fix(
     do_edge: bool = True,
     do_rmask: bool = True,
     do_cluster: bool = False,
-    smoothing_window_fraction: None = None,
+    smoothing_window_fraction: float | None = None,
     bias_smoother: str = "median",
 ) -> CopyNumArray:
     """Normalize tumor/test sample coverage using a reference and correct biases.
@@ -72,10 +72,20 @@ def do_fix(
         clustering during reference creation), select the cluster with
         highest correlation to this sample.
         Default: False
-    smoothing_window_fraction : None, optional
-        Reserved parameter for future smoothing functionality.
-        Currently not implemented.
+    smoothing_window_fraction : float, optional
+        Width of the smoothing window used by each bias correction, as a
+        fraction (between 0 and 1, exclusive) of the bins that remain after
+        filtering. The same value applies to the target and the antitarget
+        bins. If None, each of the two sets of bins takes
+        ``max(0.01, n ** -0.5)``, where ``n`` is its own number of remaining
+        bins: 0.1 for 100 bins, narrowing to 0.01 for 10,000 bins or more.
+        The pooled reference is always corrected with a window of 0.1, so
+        0.1 here matches the window applied to the reference samples.
         Default: None
+    bias_smoother : str, optional
+        Smoother fitted to each bias trend: "median" (rolling median) or
+        "loess" (locally weighted regression).
+        Default: "median"
 
     Returns
     -------
@@ -223,7 +233,7 @@ def load_adjust_coverages(
     fix_edge: bool,
     fix_rmask: bool,
     diploid_parx_genome: str | None,
-    smoothing_window_fraction: None = None,
+    smoothing_window_fraction: float | None = None,
     bias_smoother: str = "median",
 ) -> tuple[CopyNumArray, CopyNumArray]:
     """Load and filter probe coverages; correct using reference and GC."""
@@ -255,7 +265,8 @@ def load_adjust_coverages(
             "check that the right BED file was used"
         )
     else:
-        # Smoothing window fraction converges on percentile binning, like Picard
+        # By default the window narrows as bins are added, down to 1% of them:
+        # the resolution of the percentile binning in Picard's GC correction.
         frac = smoothing_window_fraction
         if frac is None:
             frac = max(0.01, len(cnarr) ** -0.5)
