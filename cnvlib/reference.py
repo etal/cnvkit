@@ -99,6 +99,7 @@ def do_reference(
     min_cluster_size: int = 4,
     cluster_method: str = "hierarchical",
     bias_smoother: str = "median",
+    smoothing_window_fraction: float | None = None,
 ) -> CNA:
     """Compile a pooled coverage reference from normal samples.
 
@@ -159,6 +160,12 @@ def do_reference(
         Minimum cluster size when do_cluster=True. Smaller clusters are
         considered outliers and excluded.
         Default: 4
+    smoothing_window_fraction : float, optional
+        Width of the smoothing window used by each bias correction, as a
+        fraction (between 0 and 1, exclusive) of the target or antitarget
+        bins. If None, `fix.default_window_fraction` chooses it from the
+        number of bins. Give `do_fix` the same value.
+        Default: None
 
     Returns
     -------
@@ -260,6 +267,7 @@ def do_reference(
         min_cluster_size,
         cluster_method,
         bias_smoother=bias_smoother,
+        smoothing_window_fraction=smoothing_window_fraction,
     )
     warn_bad_bins(ref_probes)
     return ref_probes
@@ -396,6 +404,7 @@ def combine_probes(
     min_cluster_size: int,
     cluster_method: str = "hierarchical",
     bias_smoother: str = "median",
+    smoothing_window_fraction: float | None = None,
 ) -> CNA:
     """Calculate the median coverage of each bin across multiple samples.
 
@@ -435,6 +444,7 @@ def combine_probes(
         fix_edge,
         False,
         bias_smoother=bias_smoother,
+        smoothing_window_fraction=smoothing_window_fraction,
     )
     if antitarget_fnames:
         # XXX TODO ensure ordering matches targets!
@@ -450,6 +460,7 @@ def combine_probes(
             False,
             fix_rmask,
             bias_smoother=bias_smoother,
+            smoothing_window_fraction=smoothing_window_fraction,
         )
         if not anti_ref_df.empty:
             ref_df = pd.concat([ref_df, anti_ref_df], ignore_index=True)
@@ -505,6 +516,7 @@ def load_sample_block(
     fix_edge: bool,
     fix_rmask: bool,
     bias_smoother: str = "median",
+    smoothing_window_fraction: float | None = None,
 ) -> tuple[pd.DataFrame, ndarray, ndarray]:
     r"""Load and summarize a pool of \*coverage.cnn files.
 
@@ -583,6 +595,7 @@ def load_sample_block(
             skip_low,
             diploid_parx_genome,
             bias_smoother=bias_smoother,
+            smoothing_window_fraction=smoothing_window_fraction,
         ),
     ]
 
@@ -614,6 +627,7 @@ def load_sample_block(
                 skip_low,
                 diploid_parx_genome,
                 bias_smoother=bias_smoother,
+                smoothing_window_fraction=smoothing_window_fraction,
             )
         )
     all_logr = np.vstack(all_logr)  # type: ignore[assignment]
@@ -636,6 +650,7 @@ def bias_correct_logr(
     skip_low: bool,
     diploid_parx_genome: str | None,
     bias_smoother: str = "median",
+    smoothing_window_fraction: float | None = None,
 ) -> pd.Series:
     """Perform bias corrections on the sample."""
     cnarr.center_all(skip_low=skip_low, diploid_parx_genome=diploid_parx_genome)
@@ -647,20 +662,23 @@ def bias_correct_logr(
             "check that the right BED file was used"
         )
     else:
+        frac = smoothing_window_fraction
+        if frac is None:
+            frac = fix.default_window_fraction(len(cnarr))
         if "gc" in ref_columns and fix_gc:
             logging.info(f"Correcting for GC bias for {cnarr.sample_id}...")
             cnarr = fix.center_by_window(
-                cnarr, 0.1, ref_columns["gc"], bias_smoother=bias_smoother
+                cnarr, frac, ref_columns["gc"], bias_smoother=bias_smoother
             )
         if "rmask" in ref_columns and fix_rmask:
             logging.info(f"Correcting for RepeatMasker bias for {cnarr.sample_id}...")
             cnarr = fix.center_by_window(
-                cnarr, 0.1, ref_columns["rmask"], bias_smoother=bias_smoother
+                cnarr, frac, ref_columns["rmask"], bias_smoother=bias_smoother
             )
         if fix_edge:
             logging.info(f"Correcting for density bias for {cnarr.sample_id}...")
             cnarr = fix.center_by_window(
-                cnarr, 0.1, ref_edge_bias, bias_smoother=bias_smoother
+                cnarr, frac, ref_edge_bias, bias_smoother=bias_smoother
             )
     return cnarr["log2"]
 

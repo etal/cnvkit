@@ -384,21 +384,47 @@ class ReferenceTests(unittest.TestCase):
                     max_shift = np.abs(fixed_log2(other) - default_log2).max()
                     self.assertGreater(max_shift, 0.01, other)
 
-    def test_fix_smoothing_window_fraction_range(self):
-        """The 'fix' option accepts only a fraction strictly between 0 and 1."""
-        argv = ["fix", "t.cnn", "a.cnn", "-r", "ref.cnn"]
-        self.assertIsNone(commands.AP.parse_args(argv).smoothing_window_fraction)
-        args = commands.AP.parse_args([*argv, "--smoothing-window-fraction", "0.1"])
-        self.assertEqual(args.smoothing_window_fraction, 0.1)
-        for bad_value in ("0", "1", "25", "-0.1", "nan"):
-            with (
-                self.subTest(value=bad_value),
-                contextlib.redirect_stderr(io.StringIO()),
-                self.assertRaises(SystemExit),
-            ):
-                commands.AP.parse_args(
-                    [*argv, "--smoothing-window-fraction", bad_value]
-                )
+    def test_reference_smoothing_window_fraction(self):
+        """'reference' corrects each normal sample with the window of 'fix'.
+
+        With more than 10,000 bins the shared default is 0.01, so giving that
+        fraction explicitly reproduces the default reference exactly, and the
+        0.1 that 'reference' used through version 0.9.14 does not.
+        """
+        fnames = [
+            "formats/female01.targetcoverage.cnn",
+            "formats/female02.targetcoverage.cnn",
+        ]
+
+        def reference_log2(fraction):
+            ref = commands.do_reference(fnames, smoothing_window_fraction=fraction)
+            return ref["log2"].to_numpy()
+
+        default_log2 = reference_log2(None)
+        self.assertGreater(len(default_log2), 10000)
+        np.testing.assert_array_equal(reference_log2(0.01), default_log2)
+        max_shift = np.abs(reference_log2(0.1) - default_log2).max()
+        self.assertGreater(max_shift, 0.01)
+
+    def test_smoothing_window_fraction_range(self):
+        """The option accepts only a fraction strictly between 0 and 1."""
+        for argv in (
+            ["fix", "t.cnn", "a.cnn", "-r", "ref.cnn"],
+            ["reference", "t.cnn", "a.cnn"],
+            ["batch", "s.bam", "-r", "ref.cnn"],
+        ):
+            self.assertIsNone(commands.AP.parse_args(argv).smoothing_window_fraction)
+            args = commands.AP.parse_args([*argv, "--smoothing-window-fraction", "0.1"])
+            self.assertEqual(args.smoothing_window_fraction, 0.1)
+            for bad_value in ("0", "1", "25", "-0.1", "nan"):
+                with (
+                    self.subTest(command=argv[0], value=bad_value),
+                    contextlib.redirect_stderr(io.StringIO()),
+                    self.assertRaises(SystemExit),
+                ):
+                    commands.AP.parse_args(
+                        [*argv, "--smoothing-window-fraction", bad_value]
+                    )
 
     def test_fix_half_read_floor_moves_only_empty_bins(self):
         """A sample's zero-depth floor does not reach its other bins in 'fix'.

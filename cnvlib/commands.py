@@ -110,6 +110,31 @@ def add_diploid_parx_genome(P: argparse._ActionsContainer) -> None:
     )
 
 
+def window_fraction_value(text: str) -> float:
+    """Argparse type: smoothing window as a fraction of the bins, in (0, 1)."""
+    value = float(text)
+    if not 0.0 < value < 1.0:
+        raise argparse.ArgumentTypeError(
+            f"window fraction must be in (0, 1), got {value}"
+        )
+    return value
+
+
+def add_smoothing_window_fraction(P: argparse._ActionsContainer) -> None:
+    P.add_argument(
+        "--smoothing-window-fraction",
+        type=window_fraction_value,
+        metavar="FRACTION",
+        help=(
+            "Width of the smoothing window for the bias corrections, as a "
+            "fraction of the number of bins, between 0 and 1. Use the same "
+            "value to build a reference and to fix samples with it. Default: "
+            "the larger of 0.01 and 1/sqrt(number of bins), calculated "
+            "separately for target and antitarget bins."
+        ),
+    )
+
+
 def add_haploid_x_reference(P: argparse._ActionsContainer) -> None:
     P.add_argument(
         "-y",
@@ -365,6 +390,7 @@ def _cmd_batch(args: argparse.Namespace) -> None:
             args.cluster,
             args.cluster_method,
             bias_smoother=args.bias_smoother,
+            smoothing_window_fraction=args.smoothing_window_fraction,
             no_overlap=args.no_overlap,
             zero_coverage_floor=args.zero_coverage_floor,
             intergenic_bin_scale=args.intergenic_bin_scale,
@@ -418,6 +444,7 @@ def _cmd_batch(args: argparse.Namespace) -> None:
                     fasta=args.fasta,
                     sample_sex=args.sample_sex,
                     bias_smoother=args.bias_smoother,
+                    smoothing_window_fraction=args.smoothing_window_fraction,
                     reuse_coverage=core.fbase(bam) in reusable_sids,
                     no_overlap=args.no_overlap,
                     zero_coverage_floor=args.zero_coverage_floor,
@@ -641,6 +668,7 @@ P_batch.add_argument(
         "useful to evaluate on any pipeline."
     ),
 )
+add_smoothing_window_fraction(P_batch)
 
 P_batch.set_defaults(func=_cmd_batch)
 
@@ -1074,6 +1102,7 @@ def _cmd_reference(args: argparse.Namespace) -> None:
             args.min_cluster_size,
             args.cluster_method,
             bias_smoother=args.bias_smoother,
+            smoothing_window_fraction=args.smoothing_window_fraction,
         )
     else:
         raise ValueError(usage_err_msg)
@@ -1166,6 +1195,7 @@ P_reference_bias.add_argument(
         "described in GitHub issue #1028. Default: median."
     ),
 )
+add_smoothing_window_fraction(P_reference_bias)
 P_reference.set_defaults(func=_cmd_reference)
 
 
@@ -1235,16 +1265,6 @@ def _cmd_fix(args: argparse.Namespace) -> None:
     tabio.write(target_table, args.output or tgt_raw.sample_id + ".cnr")
 
 
-def window_fraction_value(text: str) -> float:
-    """Argparse type: smoothing window as a fraction of the bins, in (0, 1)."""
-    value = float(text)
-    if not 0.0 < value < 1.0:
-        raise argparse.ArgumentTypeError(
-            f"window fraction must be in (0, 1), got {value}"
-        )
-    return value
-
-
 P_fix = AP_subparsers.add_parser("fix", help=_cmd_fix.__doc__)
 P_fix.add_argument("target", help="Target coverage file (.targetcoverage.cnn).")
 P_fix.add_argument(
@@ -1310,19 +1330,7 @@ P_fix.add_argument(
 )
 P_fix.add_argument("-o", "--output", metavar="FILENAME", help="Output file name.")
 add_diploid_parx_genome(P_fix)
-P_fix.add_argument(
-    "--smoothing-window-fraction",
-    type=window_fraction_value,
-    metavar="FRACTION",
-    help=(
-        "Width of the smoothing window for the bias corrections (see --no-gc, "
-        "--no-edge, --no-rmask), as a fraction of the number of bins, between "
-        "0 and 1. The reference command uses 0.1 for each normal sample. "
-        "Default: the larger of 0.01 and 1/sqrt(number of bins), calculated "
-        "separately for target and antitarget bins."
-    ),
-    default=None,
-)
+add_smoothing_window_fraction(P_fix)
 P_fix.set_defaults(func=_cmd_fix)
 
 

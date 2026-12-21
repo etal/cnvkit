@@ -654,6 +654,27 @@ class BatchTests(unittest.TestCase):
                 "center_by_window (#1028).",
             )
 
+    def test_batch_passes_smoothing_window_fraction(self):
+        """``batch`` must forward ``smoothing_window_fraction`` to both
+        ``reference.do_reference`` and ``fix.do_fix`` (#859).
+
+        The normal samples in the reference and the test sample have to be
+        corrected with the same window, so the option must reach both calls
+        or neither.
+
+        AST-level guard, paired with the bias_smoother guards.
+        """
+        for func, attr, obj in (
+            (batch.batch_make_reference, "do_reference", "reference"),
+            (batch.batch_run_sample, "do_fix", "fix"),
+        ):
+            invocations = ast_calls_to(func, attr, obj)
+            self.assertGreater(len(invocations), 0, f"no {obj}.{attr}() call found")
+            for inv in invocations:
+                self.assertIn(
+                    "smoothing_window_fraction", {kw.arg for kw in inv.keywords}
+                )
+
     def test_batch_run_sample_leaves_segmetrics_policy_to_the_library(self):
         """``batch_run_sample`` may choose *which* segment metrics it wants and
         at what level, but not *how* they are computed.

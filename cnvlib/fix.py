@@ -77,11 +77,10 @@ def do_fix(
         fraction (between 0 and 1, exclusive) of the bins that remain after
         filtering. The command line enforces that range; this function does
         not validate the value. The same value applies to the target and the
-        antitarget bins. If None, each of the two sets of bins takes
-        ``max(0.01, n ** -0.5)``, where ``n`` is its own number of remaining
-        bins: 0.1 for 100 bins, narrowing to 0.01 for 10,000 bins or more.
-        When a pooled reference is built, each normal sample is corrected
-        with a fraction of 0.1, so 0.1 here matches that fraction.
+        antitarget bins. If None, `default_window_fraction` chooses it for
+        each of the two sets of bins from its own number of remaining bins.
+        `do_reference` corrects each normal sample by the same rule, so an
+        explicit value given here should also be given there.
         Default: None
     bias_smoother : str, optional
         Smoother fitted to each bias trend: "median" (rolling median) or
@@ -266,11 +265,9 @@ def load_adjust_coverages(
             "check that the right BED file was used"
         )
     else:
-        # By default the window narrows as bins are added, to no less than 1%
-        # of them (#379).
         frac = smoothing_window_fraction
         if frac is None:
-            frac = max(0.01, len(cnarr) ** -0.5)
+            frac = default_window_fraction(len(cnarr))
         cnarr_index_reset = False
         if fix_gc:
             if "gc" in ref_matched:
@@ -300,6 +297,21 @@ def load_adjust_coverages(
         if cnarr_index_reset:
             ref_matched.data = ref_matched.data.reset_index(drop=True)
     return cnarr, ref_matched
+
+
+def default_window_fraction(n_bins: int) -> float:
+    """Choose the bias-smoothing window for a set of bins, as a fraction of it.
+
+    The fraction is 0.1 for 100 bins and narrows as bins are added, to no
+    less than 0.01, which it reaches at 10,000 bins (#379). A narrow window
+    follows the bias trend at the extremes of the trait, where a wide one
+    flattens it and under-corrects.
+
+    The 'reference' and 'fix' commands both take their default window from
+    this function, so that the normal samples in a pooled reference and the
+    test sample are corrected in the same way (#859).
+    """
+    return max(0.01, n_bins**-0.5)  # type: ignore[no-any-return]
 
 
 def mask_bad_bins(cnarr: CopyNumArray) -> Series:
