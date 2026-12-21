@@ -75,12 +75,13 @@ def do_fix(
     smoothing_window_fraction : float, optional
         Width of the smoothing window used by each bias correction, as a
         fraction (between 0 and 1, exclusive) of the bins that remain after
-        filtering. The same value applies to the target and the antitarget
-        bins. If None, each of the two sets of bins takes
+        filtering. The command line enforces that range; this function does
+        not validate the value. The same value applies to the target and the
+        antitarget bins. If None, each of the two sets of bins takes
         ``max(0.01, n ** -0.5)``, where ``n`` is its own number of remaining
         bins: 0.1 for 100 bins, narrowing to 0.01 for 10,000 bins or more.
-        The pooled reference is always corrected with a window of 0.1, so
-        0.1 here matches the window applied to the reference samples.
+        When a pooled reference is built, each normal sample is corrected
+        with a fraction of 0.1, so 0.1 here matches that fraction.
         Default: None
     bias_smoother : str, optional
         Smoother fitted to each bias trend: "median" (rolling median) or
@@ -265,8 +266,8 @@ def load_adjust_coverages(
             "check that the right BED file was used"
         )
     else:
-        # By default the window narrows as bins are added, down to 1% of them:
-        # the resolution of the percentile binning in Picard's GC correction.
+        # By default the window narrows as bins are added, to no less than 1%
+        # of them (#379)
         frac = smoothing_window_fraction
         if frac is None:
             frac = max(0.01, len(cnarr) ** -0.5)

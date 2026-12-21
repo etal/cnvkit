@@ -1235,12 +1235,12 @@ def _cmd_fix(args: argparse.Namespace) -> None:
     tabio.write(target_table, args.output or tgt_raw.sample_id + ".cnr")
 
 
-def window_fraction(text: str) -> float:
+def window_fraction_value(text: str) -> float:
     """Argparse type: smoothing window as a fraction of the bins, in (0, 1)."""
     value = float(text)
     if not 0.0 < value < 1.0:
         raise argparse.ArgumentTypeError(
-            f"window fraction must be between 0 and 1 (exclusive), got {value}"
+            f"window fraction must be in (0, 1), got {value}"
         )
     return value
 
@@ -1281,12 +1281,6 @@ P_fix.add_argument(
     "--sample-id",
     help="Sample ID for target/antitarget files. Otherwise inferred from file names.",
 )
-# P_fix.add_argument('--do-gc', action='store_true', default=True,
-#         help="Do GC correction.")
-# P_fix.add_argument('--do-edge', action='store_true',
-#         help="Do edge-effect correction.")
-# P_fix.add_argument('--do-size', action='store_true',
-#         help="Do interval-size correction.")
 P_fix.add_argument(
     "--no-gc", dest="do_gc", action="store_false", help="Skip GC correction."
 )
@@ -1318,12 +1312,12 @@ P_fix.add_argument("-o", "--output", metavar="FILENAME", help="Output file name.
 add_diploid_parx_genome(P_fix)
 P_fix.add_argument(
     "--smoothing-window-fraction",
-    type=window_fraction,
+    type=window_fraction_value,
     metavar="FRACTION",
     help=(
         "Width of the smoothing window for the bias corrections (see --no-gc, "
         "--no-edge, --no-rmask), as a fraction of the number of bins, between "
-        "0 and 1. The reference command always uses 0.1. "
+        "0 and 1. The reference command uses 0.1 for each normal sample. "
         "Default: the larger of 0.01 and 1/sqrt(number of bins), calculated "
         "separately for target and antitarget bins."
     ),

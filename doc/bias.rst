@@ -61,25 +61,26 @@ of bins being corrected, and the two commands that correct biases choose it
 differently:
 
 - :ref:`reference` uses a window of 0.1 (10% of the bins) for each normal
-  sample.
+  sample that goes into a pooled reference.
 - :ref:`fix` uses :math:`\max(0.01, 1/\sqrt{n})` for the test sample, where
   :math:`n` is the number of bins that pass the filters, calculated separately
   for the target and antitarget bins. The window is therefore 0.1 for 100 bins
   and narrows to 0.01 for 10,000 bins or more, where it holds at least 100 bins.
-  This is the default since CNVkit 0.9.10; earlier versions used 0.1 in both
-  commands.
+  For fewer than 100 bins it is wider than 0.1. This is the default since
+  CNVkit 0.9.10; earlier versions used 0.1 in both commands.
 
 A narrow window follows the bias trend more closely where it bends, in
 particular at the extremes of GC content, where a wide window flattens the
 fitted trend and under-corrects. A wide window averages over more bins, so the
 fitted trend carries less of the sample's own noise into the corrected values,
-and it is the same window that the reference samples received.
+and 0.1 is the same fraction that the normal samples in a pooled reference
+received. The rolling median never uses a window of fewer than 7 bins.
 
 The option ``--smoothing-window-fraction`` on ``cnvkit fix`` sets the window
 for the test sample directly, for both the target and antitarget bins. On a
 panel of several thousand bins or more, where the default approaches 0.01, a
-larger value such as 0.1 can reduce the bin-level spread of the copy ratios, as
-a user reported for a panel of about 44,000 target bins. The effect
+larger value such as 0.1 can reduce the bin-level spread of the copy ratios.
+The effect
 varies between panels and is not uniform across metrics: a wider window can
 lower the spread between neighboring bins while leaving more residual trend for
 segmentation to follow. Compare the outputs of :ref:`metrics` and the number of

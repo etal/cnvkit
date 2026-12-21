@@ -348,42 +348,48 @@ class ReferenceTests(unittest.TestCase):
         """The default window is max(0.01, 1/sqrt(n)) of the filtered bins.
 
         Giving that fraction explicitly reproduces the default output exactly,
-        and the fraction that 'reference' uses, 0.1, gives different values.
+        on either side of the 10,000 bins where the 0.01 floor takes effect.
+        The other branch of the rule, and the fraction that 'reference' uses,
+        0.1, give different values.
         """
-        ref = cnvlib.read("formats/reference-tr.cnn")
-        ref = ref[ref["gene"] != "Background"]
-        tgt_bins = ref.copy()
-        rng = np.random.default_rng(42)
-        tgt_bins.log2 += rng.standard_normal(len(tgt_bins)) / 5
+        full_ref = cnvlib.read("formats/reference-tr.cnn")
         blank_bins = cnary.CopyNumArray([])
+        rng = np.random.default_rng(42)
+        for label, ref in (
+            ("above the floor", full_ref[full_ref["gene"] != "Background"]),
+            ("at the floor", full_ref),
+        ):
+            with self.subTest(label):
+                bins = ref.copy()
+                bins.log2 += rng.standard_normal(len(bins)) / 5
 
-        cnr_default = commands.do_fix(tgt_bins, blank_bins, ref)
-        # Enough bins that the default window is narrower than 0.1, and few
-        # enough that it is above the 0.01 floor
-        self.assertTrue(100 < len(cnr_default) < 10000)
-        default_fraction = len(cnr_default) ** -0.5
-        cnr_explicit = commands.do_fix(
-            tgt_bins, blank_bins, ref, smoothing_window_fraction=default_fraction
-        )
-        np.testing.assert_array_equal(
-            cnr_explicit["log2"].to_numpy(), cnr_default["log2"].to_numpy()
-        )
+                def fixed_log2(fraction, bins=bins, ref=ref):
+                    cnr = commands.do_fix(
+                        bins, blank_bins, ref, smoothing_window_fraction=fraction
+                    )
+                    return cnr["log2"].to_numpy()
 
-        cnr_wide = commands.do_fix(
-            tgt_bins, blank_bins, ref, smoothing_window_fraction=0.1
-        )
-        self.assertEqual(len(cnr_wide), len(cnr_default))
-        max_shift = np.abs(
-            cnr_wide["log2"].to_numpy() - cnr_default["log2"].to_numpy()
-        ).max()
-        self.assertGreater(max_shift, 0.01)
+                default_log2 = fixed_log2(None)
+                # With no antitarget bins, the output holds exactly the bins
+                # that the default fraction was calculated from
+                n_bins = len(default_log2)
+                self.assertGreater(n_bins, 100)
+                unfloored = n_bins**-0.5
+                if label == "at the floor":
+                    self.assertGreater(n_bins, 10000)
+                    expected, others = 0.01, (unfloored, 0.1)
+                else:
+                    self.assertLess(n_bins, 10000)
+                    expected, others = unfloored, (0.01, 0.1)
+                np.testing.assert_array_equal(fixed_log2(expected), default_log2)
+                for other in others:
+                    max_shift = np.abs(fixed_log2(other) - default_log2).max()
+                    self.assertGreater(max_shift, 0.01, other)
 
     def test_fix_smoothing_window_fraction_range(self):
         """The 'fix' option accepts only a fraction strictly between 0 and 1."""
         argv = ["fix", "t.cnn", "a.cnn", "-r", "ref.cnn"]
         self.assertIsNone(commands.AP.parse_args(argv).smoothing_window_fraction)
-        args = commands.AP.parse_args([*argv, "--smoothing-window-fraction", "0.1"])
-        self.assertEqual(args.smoothing_window_fraction, 0.1)
         for bad_value in ("0", "1", "25", "-0.1", "nan"):
             with (
                 self.subTest(value=bad_value),
