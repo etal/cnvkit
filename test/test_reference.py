@@ -355,15 +355,15 @@ class ReferenceTests(unittest.TestCase):
         full_ref = cnvlib.read("formats/reference-tr.cnn")
         blank_bins = cnary.CopyNumArray([])
         rng = np.random.default_rng(42)
-        for label, ref in (
-            ("above the floor", full_ref[full_ref["gene"] != "Background"]),
-            ("at the floor", full_ref),
+        for label, ref, is_floored in (
+            ("above the floor", full_ref[full_ref["gene"] != "Background"], False),
+            ("at the floor", full_ref, True),
         ):
             with self.subTest(label):
                 bins = ref.copy()
                 bins.log2 += rng.standard_normal(len(bins)) / 5
 
-                def fixed_log2(fraction, bins=bins, ref=ref):
+                def fixed_log2(fraction):
                     cnr = commands.do_fix(
                         bins, blank_bins, ref, smoothing_window_fraction=fraction
                     )
@@ -373,13 +373,11 @@ class ReferenceTests(unittest.TestCase):
                 # With no antitarget bins, the output holds exactly the bins
                 # that the default fraction was calculated from
                 n_bins = len(default_log2)
-                self.assertGreater(n_bins, 100)
+                self.assertEqual(n_bins > 10000, is_floored)
                 unfloored = n_bins**-0.5
-                if label == "at the floor":
-                    self.assertGreater(n_bins, 10000)
+                if is_floored:
                     expected, others = 0.01, (unfloored, 0.1)
                 else:
-                    self.assertLess(n_bins, 10000)
                     expected, others = unfloored, (0.01, 0.1)
                 np.testing.assert_array_equal(fixed_log2(expected), default_log2)
                 for other in others:
@@ -390,6 +388,8 @@ class ReferenceTests(unittest.TestCase):
         """The 'fix' option accepts only a fraction strictly between 0 and 1."""
         argv = ["fix", "t.cnn", "a.cnn", "-r", "ref.cnn"]
         self.assertIsNone(commands.AP.parse_args(argv).smoothing_window_fraction)
+        args = commands.AP.parse_args([*argv, "--smoothing-window-fraction", "0.1"])
+        self.assertEqual(args.smoothing_window_fraction, 0.1)
         for bad_value in ("0", "1", "25", "-0.1", "nan"):
             with (
                 self.subTest(value=bad_value),

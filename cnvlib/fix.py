@@ -267,7 +267,7 @@ def load_adjust_coverages(
         )
     else:
         # By default the window narrows as bins are added, to no less than 1%
-        # of them (#379)
+        # of them (#379).
         frac = smoothing_window_fraction
         if frac is None:
             frac = max(0.01, len(cnarr) ** -0.5)
