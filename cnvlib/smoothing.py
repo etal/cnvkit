@@ -16,6 +16,15 @@ from . import descriptives
 if TYPE_CHECKING:
     from numpy import ndarray
 
+# Fewest finite values to which `loess` fits a trend. In smaller sets the fit
+# follows a single altered bin too closely; at 7 values, a fit to the whole set
+# already corrects a GC trend better than centering alone does.
+LOESS_MIN_VALUES = 7
+# Fewest finite values in a `loess` window, or all of them if there are fewer.
+# Chosen by measurement: compared with the rolling median, a window of 7 removes
+# more of the sample's signal, and one of 15 leaves more bias at extreme GC.
+LOESS_MIN_WINDOW = 10
+
 
 def check_inputs(
     x: pd.Series | ndarray,
@@ -75,11 +84,19 @@ def _pad_array(x: ndarray, wing: int) -> ndarray:
 
 
 def rolling_median(x: pd.Series, width: float) -> ndarray:
-    """Rolling median with mirrored edges."""
-    if len(x) < 2:
-        # Nothing to smooth; a single bin has no neighbors (#891).
-        # Guard before check_inputs, which can't form a valid window here.
-        return np.asarray(x, dtype=float)
+    """Rolling median with mirrored edges.
+
+    With 3 values or fewer, not counting missing ones, each smoothed value is
+    the median of the finite values.
+    """
+    x = pd.Series(x, dtype=float)
+    if x.count() <= 3:
+        # Guard before check_inputs, which can't form a window for 0 or 1 values
+        # (#891). For 2 values, the mirrored window holds the value itself twice
+        # and its neighbor once, so its median would be the input value. For 3,
+        # every window already has the overall median, unless there are missing
+        # values as well.
+        return np.full(len(x), x[np.isfinite(x)].median())
     x, wing, signal = check_inputs(x, width)  # type: ignore[misc]
     rolled = signal.rolling(2 * wing + 1, 1, center=True).median()  # type: ignore[union-attr]
     # if rolled.hasnans:
@@ -108,28 +125,53 @@ def loess(x: pd.Series | ndarray, frac: float) -> ndarray:
     frac : float
         Fraction of the data used when estimating each smoothed value,
         in the same family as ``rolling_median``'s ``width`` argument.
+        A fraction that selects fewer than 10 finite values is raised to
+        select 10, or all of them if there are fewer.
 
     Returns
     -------
     ndarray
-        Smoothed values, same length and order as input.
+        Smoothed values, same length and order as input. With fewer than 7
+        finite values no trend is fitted, and each smoothed value is their
+        median. Where LOWESS has no usable neighbors for a value, the smoothed
+        value is the rolling median.
     """
-    if len(x) < 2:
-        # Single-bin guard, matching rolling_median's behavior (#891).
-        return np.asarray(x, dtype=float)
     x_arr = np.asarray(x, dtype=float)
+    finite = x_arr[np.isfinite(x_arr)]
+    n_finite = len(finite)
+    if n_finite < LOESS_MIN_VALUES:
+        return np.full(len(x_arr), pd.Series(finite).median())
+    # The farthest point in a LOWESS window has no weight, so in a window of 3
+    # points or fewer the fit is the input value itself, and a slightly larger
+    # window still follows single values closely. Compare the fraction with the
+    # number of finite values, as LOWESS does after dropping the others.
+    min_frac = min(1.0, LOESS_MIN_WINDOW / n_finite)
+    if 0 <= frac < min_frac:
+        frac = min_frac
     # Use sequential index as the predictor so behavior matches
     # rolling_median's position-based smoothing rather than depending on the
     # value of the caller's sort key (which has already been used to order x).
-    # return_sorted=False preserves input order; missing=='drop' replicates
-    # rolling_median's NaN tolerance.
-    return _sm_lowess(  # type: ignore[no-any-return]
+    position = np.arange(len(x_arr), dtype=float)
+    trend = _sm_lowess(
         endog=x_arr,
-        exog=np.arange(len(x_arr), dtype=float),
+        exog=position,
         frac=frac,
-        return_sorted=False,
+        # At finite values, the same fit as without xvals, except where the
+        # robust reweighting has left fewer than 2 points with any weight,
+        # typically around extreme outliers. There the result is NaN instead of
+        # the input value.
+        xvals=position,
         missing="drop",
     )
+    failed = np.isnan(trend)
+    if failed.any():
+        # Interpolating from the nearest fits would be worse: the same outliers
+        # distort those the most. The window is a number of bins because
+        # rolling_median rejects a fraction of 1, which `frac` is for 10 finite
+        # values or fewer.
+        window = round(frac * len(x_arr))
+        trend[failed] = rolling_median(x_arr, window)[failed]
+    return trend  # type: ignore[no-any-return]
 
 
 def rolling_quantile(x: pd.Series, width: int, quantile: float) -> ndarray:

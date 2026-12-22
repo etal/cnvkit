@@ -408,7 +408,9 @@ def center_by_window(
     cnarr : CopyNumArray
         Coverage data to bias-correct.
     fraction : float
-        Smoothing window as a fraction of ``len(cnarr)``.
+        Smoothing window as a fraction of ``len(cnarr)``. A fraction
+        that selects fewer bins than the smoother's minimum window is raised
+        to that minimum.
     sort_key : Series or ndarray
         Per-bin values defining the sort axis along which to smooth
         (e.g. GC content, target size).
