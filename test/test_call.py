@@ -1027,8 +1027,9 @@ def test_call_same_ploidy_rescaling_formula(purity, ploidy):
     np.testing.assert_array_equal(absolutes, expect)
 
 
+@pytest.mark.parametrize("method", ["threshold", "clonal"])
 @pytest.mark.parametrize("normal_ploidy", [2, 4])
-def test_call_purity_file_is_tumor_ploidy(tmp_path, normal_ploidy):
+def test_call_purity_file_is_tumor_ploidy(tmp_path, normal_ploidy, method):
     """--purity-file sets the ploidy of the tumor, --ploidy of the normal cells."""
     total = np.arange(1, 8)
     log2, _baf = _mixture(total, 0, 0.5, 3.9, normal_ploidy=normal_ploidy)
@@ -1037,11 +1038,50 @@ def test_call_purity_file_is_tumor_ploidy(tmp_path, normal_ploidy):
     out_fname = tmp_path / "sample.call.cns"
     tabio.write(_mixture_segments("chr1", log2), str(cns_fname))
     purity_fname.write_text("purity\tploidy\tscore\n0.5\t3.9\t0\n")
-    argv = ["call", str(cns_fname), "-m", "clonal", "--sample-sex", "female"]
+    argv = ["call", str(cns_fname), "-m", method, "--sample-sex", "female"]
     argv.extend(["--ploidy", str(normal_ploidy), "--purity-file", str(purity_fname)])
     args = commands.parse_args([*argv, "-o", str(out_fname)])
     args.func(args)
     assert cnvlib.read(str(out_fname))["cn"].tolist() == total.tolist()
+
+
+class TestCallDefaultThresholds:
+    """The threshold method without explicit cutoffs, at different ploidies."""
+
+    @pytest.mark.parametrize("ploidy", [1, 1.8, 1.9, 2, 2.1, 2.2, 3, 3.5, 3.9, 4, 12])
+    def test_pure_copies(self, ploidy):
+        """Every copy number of a pure sample is recovered."""
+        total = np.arange(3 * int(ploidy) + 3)
+        with np.errstate(divide="ignore"):
+            log2 = np.log2(total / ploidy)
+        result = call.do_call(_mixture_segments("chr1", log2), ploidy=ploidy)
+        np.testing.assert_array_equal(result["cn"], total)
+
+    @pytest.mark.parametrize("ploidy", [1.9, 2, 2.1])
+    def test_near_diploid_uses_diploid_cutoffs(self, ploidy):
+        """The inner cutoffs allow for normal cells, unlike nearest integers."""
+        segments = _mixture_segments("chr1", [-1.1, -0.25, -0.249, 0.2, 0.201, 0.7])
+        result = call.do_call(segments, ploidy=ploidy)
+        assert result["cn"].tolist() == [0, 1, 2, 2, 3, 3]
+
+    def test_explicit_thresholds_ignore_ploidy(self):
+        """Explicit cutoffs count copies from 0, even if they equal the defaults."""
+        segments = _mixture_segments("chr1", [-1.2, -1, 0, 0.5, 0.75])
+        result = call.do_call(segments, ploidy=4, thresholds=(-1.1, -0.25, 0.2, 0.7))
+        assert result["cn"].tolist() == [0, 1, 2, 3, 7]
+
+    def test_halfway_rounds_down(self):
+        """As with explicit cutoffs, a value at the boundary is not above it."""
+        segments = _mixture_segments("chr1", [np.log2(3.5 / 4), np.log2(4.5 / 4)])
+        assert call.do_call(segments, ploidy=4)["cn"].tolist() == [3, 4]
+
+    @pytest.mark.parametrize("ploidy", [1, 3, 4])
+    def test_nan_log2_is_neutral(self, ploidy):
+        segments = _mixture_segments("chr1", [np.nan, 0])
+        assert call.do_call(segments, ploidy=ploidy)["cn"].tolist() == [ploidy] * 2
+
+    def test_empty(self):
+        assert len(call.do_call(_mixture_segments("chr1", []), ploidy=4)) == 0
 
 
 class LoadHetSnpsTests(unittest.TestCase):

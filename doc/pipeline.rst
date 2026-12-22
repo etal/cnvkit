@@ -1253,6 +1253,16 @@ and adjusting for the tumor cell fraction or purity directly. However, if
 ``--purity`` is specified, then the log2 values will still be rescaled before
 applying the copy number thresholds.
 
+The default threshold values are for diploid genomes: they apply if ``--ploidy``
+(or the tumor ploidy in the ``--purity-file``) is between 1.9 and 2.1. At any other
+ploidy, if ``-t``/``--thresholds`` is not given, each segment is assigned the
+nearest integer copy number, as by the "clonal" method. Without rescaling for
+purity, a single-copy change in e.g. a tetraploid genome is then only called if it
+is present in more than half of the cells. Thresholds given with ``-t`` are used as
+they are at any ploidy, so they need to be calculated for the ploidy, as shown at
+the end of this section. Versions of CNVkit before 0.9.15 used the diploid default
+thresholds at every ploidy, and so called a log2 ratio of 0 as 2 copies.
+
 The default threshold values are reasonably "safe" for a tumor sample with
 purity of at least 30%.
 They are calibrated for a diploid tumor at roughly 50% tumor-cell clonality --

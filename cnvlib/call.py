@@ -24,6 +24,9 @@ PRE_CN_MERGES = ("bic",)
 POST_CN_FILTERS = ("cn", "ampdel")
 POST_CN_MERGES = ("cn",)
 
+# Default log2 cutoffs of the 'threshold' method, for diploid genomes
+DIPLOID_THRESHOLDS = (-1.1, -0.25, 0.2, 0.7)
+
 # Tolerance for detecting BAF values genuinely outside [0, 1] vs. float-arithmetic
 # noise at the boundary. Real out-of-range values from a wrong purity estimate
 # are orders of magnitude larger than this.
@@ -41,12 +44,7 @@ def do_call(
     diploid_parx_genome: str | None = None,
     filters: list[str] | None = None,
     merges: list[str] | None = None,
-    thresholds: tuple[float, float, float, float] | ndarray = (
-        -1.1,
-        -0.25,
-        0.2,
-        0.7,
-    ),
+    thresholds: tuple[float, ...] | ndarray | None = None,
     tumor_ploidy: float | None = None,
 ) -> CopyNumArray:
     """Assign absolute integer copy number to each segment.
@@ -108,11 +106,14 @@ def do_call(
         'bic' (Bayesian Information Criterion, pre-CN),
         'cn' (merge adjacent same-CN segments, post-CN).
         Default: None
-    thresholds : tuple of 4 floats or ndarray, optional
+    thresholds : tuple of floats or ndarray, optional
         Log2 ratio thresholds for calling copy numbers when method='threshold'.
-        Format: (del_threshold, loss_threshold, gain_threshold, amp_threshold)
-        These map to copy numbers [0, 1, 2, 3, 4+] respectively.
-        Default: (-1.1, -0.25, 0.2, 0.7)
+        Values up to the first threshold are assigned 0 copies, up to the second
+        1 copy, and so on, at any ploidy.
+        Default: None. If the ploidy (`tumor_ploidy`, if given) is 1.9 to 2.1, this
+        is the same as (-1.1, -0.25, 0.2, 0.7), for copy numbers [0, 1, 2, 3, 4+].
+        At any other ploidy, each segment is assigned the nearest integer copy
+        number.
     tumor_ploidy : float, optional
         Copy number of the tumor cells' autosomes at log2 = 0, if it was
         estimated together with `purity`, as by `do_purity`. The normal cells
@@ -242,12 +243,25 @@ def do_call(
         absolutes = absolute_pure(outarr, tumor_ploidy, is_haploid_x_reference)
 
     if method == "threshold":
-        # Apply cutoffs to either original or rescaled log2 values
-        tokens = ["%g => %d" % (thr, i) for i, thr in enumerate(thresholds)]
-        logging.info("Calling copy number with thresholds: %s", ", ".join(tokens))
-        absolutes = absolute_threshold(
-            outarr, tumor_ploidy, thresholds, is_haploid_x_reference
-        )
+        if thresholds is None and 1.9 <= tumor_ploidy <= 2.1:
+            thresholds = DIPLOID_THRESHOLDS
+        # Use either original or rescaled log2 values
+        if thresholds is None:
+            logging.info(
+                "Calling copy number by rounding to integers at ploidy %g; "
+                "the default thresholds are for diploid genomes",
+                tumor_ploidy,
+            )
+            # Round halves down, as for a log2 ratio equal to a threshold
+            absolutes = np.ceil(
+                absolute_pure(outarr, tumor_ploidy, is_haploid_x_reference) - 0.5
+            )
+        else:
+            tokens = ["%g => %d" % (thr, i) for i, thr in enumerate(thresholds)]
+            logging.info("Calling copy number with thresholds: %s", ", ".join(tokens))
+            absolutes = absolute_threshold(
+                outarr, tumor_ploidy, thresholds, is_haploid_x_reference
+            )
 
     if method != "none":
         outarr["cn"] = absolutes.round().astype("int")
@@ -326,7 +340,7 @@ def log2_ratios(
 def absolute_threshold(
     cnarr: CopyNumArray,
     ploidy: float,
-    thresholds: tuple[float, float, float, float] | ndarray,
+    thresholds: tuple[float, ...] | ndarray,
     is_haploid_x_reference: bool,
 ) -> ndarray:
     """Call integer copy number using hard thresholds for each level.
@@ -336,7 +350,7 @@ def absolute_threshold(
     Above the last threshold value, integer copy numbers are called assuming
     full purity, rounding up from the reference copy number.
 
-    Default thresholds follow this heuristic for calling CNAs in a tumor sample:
+    `DIPLOID_THRESHOLDS` follow this heuristic for calling CNAs in a tumor sample:
     assume a diploid tumor at 50% tumor cell clonality (including normal cell
     contamination), so that tumor copy number 0 through 4 is expected at::
 
