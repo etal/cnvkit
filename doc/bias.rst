@@ -62,6 +62,11 @@ The window is therefore 0.1 for 100 bins and narrows to 0.01 for 10,000 bins or 
 When there are fewer than 100 bins, the window is wider than 0.1.
 The two sets of bins are counted separately, and ``fix`` counts only the bins that pass its filters, so the two commands can differ slightly in the fraction they use for the same panel.
 
+Whatever the fraction, the window holds at least 7 bins for the rolling median and 10 bins for LOWESS, or all of the bins if there are fewer.
+With the default rule, the minimum widens the window in sets of 16 bins or fewer for the rolling median, and of fewer than 100 bins for LOWESS.
+LOWESS is not fitted to fewer than 7 bins; the median of the set is then subtracted from each bin, which centers the bins without correcting a trend.
+At and near bins with extremely low log2 ratios, such as homozygous deletions, LOWESS can be left without usable neighbors; the rolling median then estimates the bias there.
+
 A narrow window follows the bias trend more closely where it bends, in particular at the extremes of GC content, where a wide window flattens the fitted trend and under-corrects.
 A wide window averages over more bins, so the fitted trend carries less of the sample's own noise into the corrected values.
 The error that a narrow window adds is small beside the spread of the bins themselves, whereas the error that a wide window leaves is systematic: it recurs in the same bins of every sample.
@@ -76,6 +81,11 @@ Through CNVkit 0.9.9, both commands used a window of 0.1.
 In versions 0.9.10 to 0.9.14, ``fix`` used the rule above while ``reference`` still used 0.1.
 A reference built with version 0.9.14 or earlier was therefore corrected with a window of 0.1, and should be rebuilt before it is used with a later version.
 Where that is not possible, ``fix --smoothing-window-fraction 0.1`` matches the window of the existing reference.
+
+In version 0.9.14, the first with ``--bias-smoother loess``, LOWESS had no minimum window, and its fitted trend could equal the data, so that the correction removed the sample's own signal.
+By default this affected every bin in a set of 15 bins or fewer in ``fix``, or of fewer than 40 bins in ``reference``.
+In sets of up to a few hundred bins, it could also set a bin with a very low log2 ratio, such as a homozygous deletion, to zero.
+Results obtained with this option on small panels should be recalculated, including the reference.
 
 
 GC content

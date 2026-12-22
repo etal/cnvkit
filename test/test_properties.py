@@ -19,6 +19,7 @@ import pandas as pd
 import pytest
 from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
+from statsmodels.nonparametric.smoothers_lowess import lowess
 
 import cnvlib.smoothing as smoothing_mod
 from cnvlib.call import (
@@ -420,7 +421,7 @@ class TestRollingShortInput:
     out of ``rolling_*``, unlike the guarded ``savgol``/``kaiser``.
     """
 
-    @pytest.mark.parametrize("func", [rolling_median, rolling_std])
+    @pytest.mark.parametrize("func", [loess, rolling_median, rolling_std])
     @pytest.mark.parametrize("n", [0, 1])
     @pytest.mark.parametrize("width", [1.0, 0.5, 7])
     def test_short_input_returns_input_unchanged(self, func, n, width):
@@ -588,11 +589,75 @@ class TestLoess:
         result = loess(x, frac)
         assert np.allclose(result, c, atol=1e-6)
 
-    def test_short_input_returns_input_unchanged(self):
-        """A single-element array has nothing to smooth; return it unchanged."""
-        result = loess(np.array([0.5]), 0.5)
-        assert len(result) == 1
-        assert result[0] == 0.5
+    @pytest.mark.parametrize("n_missing", [0, 40])
+    @pytest.mark.parametrize("n", [7, 9, 10, 30, 60, 100, 300])
+    @pytest.mark.parametrize("frac", [0.01, 0.1, 0.35, 0.9])
+    def test_minimum_window(self, n, n_missing, frac):
+        """The window holds 10 finite values, or the requested share if larger.
+
+        The expected values come from statsmodels directly. Where the requested
+        fraction already selects 10 values, it is passed to statsmodels
+        unchanged, so those results must be reproduced exactly.
+        """
+        rng = np.random.default_rng(n)
+        x = np.full(n + n_missing, np.nan)
+        present = np.sort(rng.permutation(len(x))[:n])
+        x[present] = rng.normal(size=n)
+        expected = lowess(
+            x,
+            np.arange(len(x), dtype=float),
+            frac=frac if int(frac * n + 1e-10) >= 10 else min(10, n) / n,
+            return_sorted=False,
+        )
+        result = loess(x, frac)
+        np.testing.assert_array_equal(result[present], expected[present])
+        # The trend must not reproduce the values it was fitted to
+        assert not np.any(np.isclose(result, x, rtol=0, atol=1e-9))
+
+    @pytest.mark.parametrize("n", range(1, 7))
+    def test_too_few_values_give_median(self, n):
+        """With fewer than 7 finite values, the fit is their median."""
+        x = np.append(np.random.default_rng(n).normal(size=n), [np.nan] * 5)
+        np.testing.assert_array_equal(loess(x, 0.5), np.full(n + 5, np.nanmedian(x)))
+
+    @pytest.mark.parametrize("n", [30, 100])
+    @pytest.mark.parametrize("position", [0, 15, -1])
+    def test_deep_loss_is_not_its_own_trend(self, n, position):
+        """A value far from the trend is not returned as its own trend.
+
+        The robust reweighting of LOWESS can leave a value without any weighted
+        neighbors; statsmodels then returns the value itself. For 100 values
+        the window is 10 with or without the minimum, so the minimum alone does
+        not prevent this.
+        """
+        for seed in range(20):
+            x = np.random.default_rng(seed).normal(0, 0.15, n)
+            x[position] = -20.0
+            result = loess(x, 0.1)
+            assert abs(result[position]) < 1.0, f"seed {seed}"
+
+    def test_deep_losses_spare_neighbors(self):
+        """Values beside deep losses keep a trend close to the true one.
+
+        Some error is inherent to LOWESS near such values: here about 1% of the
+        other values get a trend more than 0.5 from the true one. Interpolating
+        the trend where LOWESS fails, from the fits nearest to it, would raise
+        that share to about 3%.
+        """
+        n_off = 0
+        for seed in range(100):
+            rng = np.random.default_rng(seed)
+            x = rng.normal(0, 0.15, 100)
+            deep = rng.choice(100, 5, replace=False)
+            x[deep] = -20.0
+            n_off += (np.abs(np.delete(loess(x, 0.1), deep)) > 0.5).sum()
+        assert n_off / (100 * 95) < 0.02
+
+    @pytest.mark.parametrize("frac", [-0.5, 1.5, np.nan])
+    def test_invalid_fraction_raises(self, frac):
+        """The minimum window does not conceal a fraction outside [0, 1]."""
+        with pytest.raises(ValueError, match="range"):
+            loess(np.arange(20.0), frac)
 
     def test_tracks_linear_trend_at_edges_better_than_rolling_median(self):
         """LOESS extrapolates a monotone trend into the tails; rolling_median plateaus (#1028).

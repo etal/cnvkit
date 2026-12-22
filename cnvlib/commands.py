@@ -130,7 +130,9 @@ def add_smoothing_window_fraction(P: argparse._ActionsContainer) -> None:
             "fraction of the number of bins, between 0 and 1. Use the same "
             "value to build a reference and to fix samples with it. Default: "
             "the larger of 0.01 and 1/sqrt(number of bins), calculated "
-            "separately for target and antitarget bins."
+            "separately for target and antitarget bins. The window holds "
+            "at least 7 bins, or 10 with '--bias-smoother loess', or all of the "
+            "bins if there are fewer."
         ),
     )
 

@@ -530,6 +530,44 @@ class ReferenceTests(unittest.TestCase):
             "the bias_smoother parameter is not reaching center_by_window.",
         )
 
+    @staticmethod
+    def _fix_small_panel(log2, **kwargs):
+        """Run do_fix on len(log2) target bins against a reference of log2 0.
+
+        With any other reference, a bias correction that removed the sample's
+        own values would go unnoticed: the output would hold the negated
+        reference values instead of zeros.
+        """
+        ref = cnvlib.read("formats/reference-tr.cnn")
+        ref = ref[~fix.mask_bad_bins(ref) & (ref["gene"] != "Background")]
+        ref = ref[: len(log2)]
+        ref["log2"] = 0.0
+        sample = ref.copy()
+        sample["log2"] = log2
+        cnr = commands.do_fix(sample, cnary.CopyNumArray([]), ref, **kwargs)
+        assert len(cnr) == len(log2)
+        return cnr["log2"].to_numpy()
+
+    def test_fix_loess_keeps_signal_of_few_bins(self):
+        """LOESS bias correction of a small panel keeps the sample's signal."""
+        for n_bins, fraction in ((2, None), (6, None), (12, None), (30, 0.1)):
+            with self.subTest(n_bins=n_bins):
+                signal = np.random.default_rng(1).normal(size=n_bins)
+                log2 = self._fix_small_panel(
+                    signal, bias_smoother="loess", smoothing_window_fraction=fraction
+                )
+                self.assertGreater(np.corrcoef(log2, signal)[0, 1], 0.5)
+
+    def test_fix_loess_keeps_homozygous_deletion(self):
+        """LOESS bias correction does not set a deeply deleted bin to zero."""
+        for n_bins in (30, 100):
+            for position in range(5, n_bins, 10):
+                with self.subTest(n_bins=n_bins, position=position):
+                    log2 = np.random.default_rng(1).normal(0, 0.15, n_bins)
+                    log2[position] = -10.0
+                    fixed = self._fix_small_panel(log2, bias_smoother="loess")
+                    self.assertLess(fixed[position], -8)
+
     def test_fix_bias_smoother_unknown_raises(self):
         """Unknown bias_smoother values raise a clear ValueError, not silently default."""
         ref = cnvlib.read("formats/reference-tr.cnn")
