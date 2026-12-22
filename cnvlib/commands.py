@@ -1496,12 +1496,13 @@ do_call = public(call.do_call)
 
 def _cmd_call(args: argparse.Namespace) -> None:
     """Call copy number variants from segmented log2 ratios."""
+    tumor_ploidy = None
     if args.purity_file:
-        args.purity, args.ploidy = purity.read_purity_tsv(args.purity_file)
+        args.purity, tumor_ploidy = purity.read_purity_tsv(args.purity_file)
         logging.info(
-            "Using purity %.4f and ploidy %g from %s",
+            "Using purity %.4f and tumor ploidy %g from %s",
             args.purity,
-            args.ploidy,
+            tumor_ploidy,
             args.purity_file,
         )
 
@@ -1549,6 +1550,7 @@ def _cmd_call(args: argparse.Namespace) -> None:
         args.filters,
         args.merges,
         args.thresholds,
+        tumor_ploidy,
     )
     tabio.write(cnarr, args.output or cnarr.sample_id + ".call.cns")
 
@@ -1639,7 +1641,9 @@ P_call.add_argument(
     "--ploidy",
     type=ploidy_value,
     default=2,
-    help="Ploidy of the sample cells. [Default: %(default)g]",
+    help="""Ploidy of the normal cells, i.e. the neutral copy number of the
+            autosomes. The tumor cells are assumed to have the same ploidy, unless
+            --purity-file is used. [Default: %(default)g]""",
 )
 P_call.add_argument(
     "--purity",
@@ -1649,10 +1653,11 @@ P_call.add_argument(
 P_call.add_argument(
     "--purity-file",
     metavar="FILENAME",
-    help="""Tab-separated file with columns 'purity', 'ploidy', and 'score'
+    help="""Tab-separated file with the columns 'purity' and 'ploidy'
             (e.g. output of the 'purity' command or of 'segment
-            --purity-output'). Uses values from the first data row. Overrides
-            --purity and --ploidy.""",
+            --purity-output'). Uses values from the first data row. The purity
+            overrides --purity. The ploidy is that of the tumor cells only;
+            the normal cells have the ploidy given by --ploidy.""",
 )
 P_call.add_argument(
     "--drop-low-coverage",

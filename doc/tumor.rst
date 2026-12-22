@@ -40,7 +40,7 @@ are available to support this use case:
 - The :ref:`batch` command emits default-threshold integer copy number calls in
   each sample's ``.call.cns`` file, applying no tumor purity or ploidy
   correction (see :ref:`batch`). For purity-aware integer copy number, re-run
-  the :ref:`call` command with the ``--ploidy`` and ``--purity`` options to
+  the :ref:`call` command with the ``--purity`` or ``--purity-file`` option to
   calculate copy number for each sample individually using known or estimated
   tumor-cell fractions, which :doc:`heterogeneity` describes how to obtain.
 

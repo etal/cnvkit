@@ -1030,7 +1030,7 @@ saves that grid search, best first, in the table format of the :ref:`purity`
 command, so that it can be passed to :ref:`call`::
 
     cnvkit.py segment Sample.cnr -m hmm-tumor -o Sample.cns --purity-output Sample.purity.tsv
-    cnvkit.py call Sample.cns --purity-file Sample.purity.tsv -o Sample.call.cns
+    cnvkit.py call Sample.cns -m clonal --purity-file Sample.purity.tsv -o Sample.call.cns
 
 With the other methods, including ``hmm-germline``, which assumes purity 1 and
 ploidy 2, ``--purity-output`` writes no file and logs a warning.
@@ -1174,13 +1174,23 @@ the impact of this contamination, so the resulting log2 ratio values in the file
 match what would be observed in a completely pure tumor sample.
 
 With the ``--purity`` option, log2 ratios are rescaled to the value that would
-be seen a completely pure, uncontaminated sample.  The observed log2 ratios in
+be seen in a completely pure, uncontaminated sample.  The observed log2 ratios in
 the input .cns file are treated as a mix of some fraction of tumor cells
 (specified by ``--purity``), possibly with altered copy number, and a remainder
 of normal cells with neutral copy number (specified by ``--ploidy`` for
 autosomes; by default, diploid autosomes, haploid Y or X/Y depending on
 reference sex).  This equation is rearranged to find the absolute copy number
 of the tumor cells alone, rounded to the nearest integer.
+
+The ``--ploidy`` value is that of the organism's normal cells, and the log2
+ratios are taken to be relative to it in the tumor cells as well: whole-genome
+duplication of the tumor is not modeled. The exception is ``--purity-file``,
+which reads a purity and a tumor ploidy that were estimated together, for example
+by the :ref:`purity` command. The normal cells then still have the copy number
+given by ``--ploidy``, but a log2 ratio of 0 corresponds to the tumor ploidy in
+the tumor cells. Versions of CNVkit before 0.9.15 used the ploidy in this file
+for the normal cells, too, and so could miscall the copy numbers of tumors with a
+ploidy other than 2.
 
 The expected and observed ploidy of the :doc:`sex chromosomes <sex>` (X and Y)
 is different, so if the option ``-y`` / ``--male-reference`` /
@@ -1206,7 +1216,8 @@ frequencies (BAFs) of the heterozygous, non-somatic SNVs falling within each
 segment are mirrored, averaged, and listed in the output .cns file as an
 additional "baf" column (using the same logic as ``export nexus-ogt``).
 If ``--purity`` was specified, then the BAF values are also rescaled to
-estimate pure-tumor BAFs (clamped to [0, 1]).
+estimate pure-tumor BAFs (clamped to [0, 1]), and are missing where the tumor has
+zero copies.
 The VCF must contain heterozygous germline SNVs; pass ``-i``/``--sample-id``
 and ``-n``/``--normal-id`` to name the pair, which overrides any PEDIGREE
 header. See
@@ -1231,10 +1242,10 @@ After the above adjustments, the "threshold" and "clonal" methods calculate the
 absolute integer copy number of each segment.
 
 The "clonal" method converts the log2 values to absolute scale using the given
-``--ploidy``, then simply rounds the absolute copy number values to the nearest
-integer. This method is reasonable for germline samples, highly pure tumor
-samples (e.g. cell lines), or when the tumor fraction is accurately known and
-specified with ``--purity``.
+``--ploidy`` (or the tumor ploidy in the ``--purity-file``), then simply rounds
+the absolute copy number values to the nearest integer. This method is reasonable
+for germline samples, highly pure tumor samples (e.g. cell lines), or when the
+tumor fraction is accurately known and specified with ``--purity``.
 
 The "threshold" method applies fixed log2 ratio cutoff values for each
 integer copy number state. This approach can be an alternative to specifying

@@ -817,6 +817,233 @@ class CallTests(unittest.TestCase):
         self.assertNotIn("rescaled for purity", threshold_log)
 
 
+def _mixture(
+    total,
+    minor,
+    tumor_purity,
+    tumor_ploidy,
+    normal=None,
+    ref_copies=None,
+    normal_ploidy=2,
+):
+    """Log2 ratio and major-allele frequency of a mix of tumor and normal cells.
+
+    The tumor cells have `total` copies of a segment, `minor` of them of the
+    minor allele, and `tumor_ploidy` copies of the autosomal regions at log2 = 0.
+    The normal cells have `normal` copies of the segment, and `normal_ploidy` of
+    the autosomes. The copy number reference has `ref_copies` of the segment, and
+    also `normal_ploidy` of the autosomes. By default the segment is autosomal.
+    """
+    normal = normal_ploidy if normal is None else normal
+    ref_copies = normal_ploidy if ref_copies is None else ref_copies
+    dna = tumor_purity * total + (1 - tumor_purity) * normal
+    autosomal_dna = tumor_purity * tumor_ploidy + (1 - tumor_purity) * normal_ploidy
+    minor_dna = tumor_purity * minor + (1 - tumor_purity) * normal / 2
+    log2 = np.log2(dna / ref_copies / (autosomal_dna / normal_ploidy))
+    return log2, 1 - minor_dna / dna
+
+
+def _mixture_segments(chromosomes, log2):
+    """Segments at coordinates outside the pseudoautosomal regions."""
+    start = np.arange(len(log2)) * 1000 + 50_000_000
+    return cnary.CopyNumArray(
+        pd.DataFrame(
+            {
+                "chromosome": chromosomes,
+                "start": start,
+                "end": start + 1000,
+                "gene": "-",
+                "log2": log2,
+                "probes": 10,
+                "weight": 1.0,
+            }
+        )
+    )
+
+
+def _snp_per_segment(segments, baf):
+    """One heterozygous SNP in each segment, with the given allele frequency."""
+    return vary.VariantArray(
+        pd.DataFrame(
+            {
+                "chromosome": segments.chromosome,
+                "start": segments.start + 10,
+                "end": segments.start + 11,
+                "ref": "A",
+                "alt": "C",
+                "alt_freq": baf,
+                "zygosity": 0.5,
+            }
+        )
+    )
+
+
+@pytest.mark.parametrize("tumor_purity", [0.3, 0.5, 0.8])
+class TestCallTumorNormalMixture:
+    """Purity rescaling recovers the tumor's copy numbers from a mixed sample.
+
+    Each cell population contributes DNA in proportion to its copy number. The
+    normal cells have the given ploidy also where that of the tumor differs.
+    """
+
+    @pytest.mark.parametrize(
+        ("ploidy", "tumor_ploidy"),
+        [
+            # Without a tumor ploidy, the tumor has that of the normal cells
+            (2, None),
+            (3, None),
+            (4, None),
+            (2, 1.9),
+            (2, 2),
+            (2, 3),
+            (2, 3.1),
+            (2, 4),
+            (4, 3),
+        ],
+    )
+    def test_total_and_allelic_copies(self, tumor_purity, ploidy, tumor_ploidy):
+        total, minor = np.array(
+            [(n, m) for n in range(1, 8) for m in range(n // 2 + 1)]
+        ).T
+        baseline = tumor_ploidy or ploidy
+        log2, baf = _mixture(total, minor, tumor_purity, baseline, normal_ploidy=ploidy)
+        segments = _mixture_segments("chr1", log2)
+        result = call.do_call(
+            segments,
+            _snp_per_segment(segments, baf),
+            "clonal",
+            ploidy,
+            tumor_purity,
+            tumor_ploidy=tumor_ploidy,
+        )
+        np.testing.assert_array_equal(result["cn"], total)
+        np.testing.assert_array_equal(result["cn1"], total - minor)
+        np.testing.assert_array_equal(result["cn2"], minor)
+        np.testing.assert_allclose(result["baf"], 1 - minor / total)
+        # Log2 ratios become those of a pure tumor sample
+        np.testing.assert_allclose(result["log2"], np.log2(total / baseline), atol=1e-9)
+
+    @pytest.mark.parametrize("tumor_ploidy", [1.9, 2, 3, 3.1, 4])
+    @pytest.mark.parametrize("is_sample_female", [True, False])
+    @pytest.mark.parametrize("is_haploid_x_reference", [True, False])
+    def test_sex_chromosomes(
+        self, tumor_purity, tumor_ploidy, is_sample_female, is_haploid_x_reference
+    ):
+        total = np.arange(1, 6)
+        log2_x, _baf = _mixture(
+            total,
+            0,
+            tumor_purity,
+            tumor_ploidy,
+            normal=2 if is_sample_female else 1,
+            ref_copies=1 if is_haploid_x_reference else 2,
+        )
+        log2_y, _baf = _mixture(
+            total,
+            0,
+            tumor_purity,
+            tumor_ploidy,
+            normal=0 if is_sample_female else 1,
+            ref_copies=1,
+        )
+        result = call.do_call(
+            _mixture_segments(
+                ["chrX"] * 5 + ["chrY"] * 5, np.concatenate([log2_x, log2_y])
+            ),
+            None,
+            "clonal",
+            purity=tumor_purity,
+            is_haploid_x_reference=is_haploid_x_reference,
+            is_sample_female=is_sample_female,
+            tumor_ploidy=tumor_ploidy,
+        )
+        np.testing.assert_array_equal(result["cn"], np.tile(total, 2))
+
+    @pytest.mark.parametrize("method", ["threshold", "clonal", "none"])
+    def test_baf_does_not_depend_on_method(self, tumor_purity, method):
+        """The BAF uses the unrounded copy number, as in a subclonal segment."""
+        total = np.array([4, 2.6, 1])
+        minor = np.array([1, 1, 0])
+        log2, baf = _mixture(total, minor, tumor_purity, 2)
+        segments = _mixture_segments("chr1", log2)
+        result = call.do_call(
+            segments, _snp_per_segment(segments, baf), method, purity=tumor_purity
+        )
+        np.testing.assert_allclose(result["baf"], 1 - minor / total)
+
+    @pytest.mark.parametrize("total", [0, 0.2])
+    def test_no_tumor_copies_no_tumor_baf(self, tumor_purity, total):
+        """The SNPs of a homozygous deletion are those of the normal cells."""
+        log2, _baf = _mixture(total, 0, tumor_purity, 2)
+        segments = _mixture_segments("chr1", [log2])
+        result = call.do_call(
+            segments, _snp_per_segment(segments, 0.53), "clonal", 2, tumor_purity
+        )
+        assert result["baf"].isna().all()
+        assert result["nbaf"].tolist() == [1]
+        for col in ("cn", "cn1", "cn2"):
+            assert result[col].tolist() == [0]
+
+    def test_neutral_copy_number_follows_tumor_ploidy(self, tumor_purity):
+        segments = _mixture_segments("chr1", [0.0, 0.0])
+        result = call.do_call(
+            segments,
+            None,
+            "clonal",
+            purity=tumor_purity,
+            filters=["cn"],
+            tumor_ploidy=4,
+        )
+        assert result["cn"].tolist() == [4]
+
+    def test_nan_log2_is_neutral(self, tumor_purity):
+        """A missing log2 ratio is called like a log2 ratio of 0."""
+        result = call.do_call(
+            _mixture_segments(["chr1", "chr1", "chrX", "chrX"], [0, np.nan] * 2),
+            None,
+            "clonal",
+            purity=tumor_purity,
+            is_haploid_x_reference=True,
+            is_sample_female=False,
+            tumor_ploidy=1.9,
+        )
+        assert result["cn"].tolist() == [2, 2, 1, 1]
+        np.testing.assert_allclose(result["log2"], 0, atol=1e-9)
+
+
+@pytest.mark.parametrize("ploidy", [2, 3, 3.1, 4])
+@pytest.mark.parametrize("purity", [0.1, 0.37, 0.6, 0.99])
+def test_call_same_ploidy_rescaling_formula(purity, ploidy):
+    """Without a tumor ploidy, copy number is (r * 2**log2 - x * (1 - p)) / p."""
+    cnarr = cnvlib.read("formats/tr95t.cns")
+    table = call.get_as_dframe_and_set_reference_and_expect_copies(
+        cnarr, ploidy, True, None, True
+    )
+    expect = [
+        max(0.0, (row.reference * 2**row.log2 - row.expect * (1 - purity)) / purity)
+        for row in table.itertuples()
+    ]
+    absolutes = call.absolute_clonal(cnarr, ploidy, purity, True, None, True)
+    np.testing.assert_array_equal(absolutes, expect)
+
+
+@pytest.mark.parametrize("normal_ploidy", [2, 4])
+def test_call_purity_file_is_tumor_ploidy(tmp_path, normal_ploidy):
+    """--purity-file sets the ploidy of the tumor, --ploidy of the normal cells."""
+    total = np.arange(1, 8)
+    log2, _baf = _mixture(total, 0, 0.5, 3.9, normal_ploidy=normal_ploidy)
+    cns_fname = tmp_path / "sample.cns"
+    purity_fname = tmp_path / "purity.tsv"
+    out_fname = tmp_path / "sample.call.cns"
+    tabio.write(_mixture_segments("chr1", log2), str(cns_fname))
+    purity_fname.write_text("purity\tploidy\tscore\n0.5\t3.9\t0\n")
+    argv = ["call", str(cns_fname), "-m", "clonal", "--sample-sex", "female"]
+    argv.extend(["--ploidy", str(normal_ploidy), "--purity-file", str(purity_fname)])
+    args = commands.parse_args([*argv, "-o", str(out_fname)])
+    args.func(args)
+    assert cnvlib.read(str(out_fname))["cn"].tolist() == total.tolist()
+
+
 class LoadHetSnpsTests(unittest.TestCase):
     """Tests for cmdutil.load_het_snps and the _warn_if_baf_input_suspicious helper."""
 

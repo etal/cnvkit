@@ -57,7 +57,7 @@ heterozygous germline SNPs from a VCF. The estimate can then be passed to
 
     cnvkit.py purity Sample.cns -o Sample.purity.tsv
     cnvkit.py purity Sample.cns -v Sample.vcf -i Sample -n Normal -o Sample.purity.tsv
-    cnvkit.py call Sample.cns --purity-file Sample.purity.tsv -o Sample.call.cns
+    cnvkit.py call Sample.cns -m clonal --purity-file Sample.purity.tsv -o Sample.call.cns
 
 The command models the sample as normal diploid cells mixed with one clonal
 tumor population, and searches a grid of purity and ploidy values. At each grid
@@ -78,8 +78,11 @@ ignores the allele counts.
 
 The reported ploidy is the copy number of the tumor cells at log2 = 0. Because
 CNVkit centers copy ratios on a median, this is the copy number of the genome's
-typical state rather than the mean copy number over the genome, and it is the
-value that ``call --ploidy`` assigns to log2 = 0.
+typical state rather than the mean copy number over the genome. Pass it to
+:ref:`call` with ``--purity-file``, and not with ``--ploidy``, which is the ploidy
+of the normal cells. Use the ``clonal`` method if the reported ploidy is not 2: the
+default ``threshold`` method assigns copy numbers by fixed log2 cutoffs, and its
+default cutoffs assign 2 copies to log2 = 0 at any ploidy.
 
 Three properties of the estimate deserve attention:
 
@@ -231,8 +234,10 @@ uncontaminated sample. Example with tumor purity of 60% and a male reference::
 
     cnvkit.py call -m none Sample.cns --purity 0.6 -y -o Sample.call.cns
 
-To use the purity and ploidy estimated by the :ref:`purity` command, give its
-output file to ``--purity-file`` instead of ``--purity`` and ``--ploidy``::
+To use the purity and tumor ploidy estimated by the :ref:`purity` command, give
+its output file to ``--purity-file`` instead of using ``--purity``. Estimates from
+another program can be used in the same way, in a tab-separated table with the
+columns ``purity`` and ``ploidy``::
 
     cnvkit.py call -m none Sample.cns --purity-file Sample.purity.tsv -y -o Sample.call.cns
 
@@ -246,7 +251,7 @@ numbers are emitted unless the ``-m none`` option is used to skip it.
 ::
 
     cnvkit.py call -m clonal Sample.cns -y --purity 0.65 -o Sample.call.cns
-    # Or, if already rescaled
+    # Or, if already rescaled (without a --purity-file of ploidy other than 2)
     cnvkit.py call -m clonal Sample.call.cns -y -o Sample.call.cns
     # With CNVkit's default cutoffs
     cnvkit.py call -m threshold Sample.cns -y -o Sample.call.cns
