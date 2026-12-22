@@ -281,7 +281,10 @@ def do_call(
             # Calculate major and minor allelic copy numbers (s.t. cn1 >= cn2)
             upper_baf = ((outarr["baf"] - 0.5).abs() + 0.5).fillna(1.0).to_numpy()
             outarr["cn1"] = (
-                (absolutes * upper_baf).round().clip(0, outarr["cn"]).astype("int")
+                (absolutes * upper_baf)
+                .round()
+                .clip((outarr["cn"] + 1) // 2, outarr["cn"])
+                .astype("int")
             )
             outarr["cn2"] = outarr["cn"] - outarr["cn1"]
             is_null = outarr["baf"].isna() & (outarr["cn"] > 0)

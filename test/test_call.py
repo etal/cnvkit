@@ -1180,6 +1180,18 @@ def test_call_roman_numeral_x_is_autosome(method):
     assert result["cn"].tolist() == [2] * 4
 
 
+@pytest.mark.parametrize("method", ["threshold", "clonal"])
+def test_call_major_allele_has_more_copies(method):
+    """A balanced segment with an odd copy number has cn1 = cn2 + 1."""
+    # Rounding half of the copy number gives fewer than half of 1, 3 and 5 copies
+    copies = np.array([1, 1.2, 2, 2.6, 4, 5])
+    segments = _mixture_segments("chr1", np.log2(copies / 2))
+    result = call.do_call(segments, _snp_per_segment(segments, 0.5), method)
+    assert result["cn"].tolist() == [1, 1, 2, 3, 4, 5]
+    assert result["cn1"].tolist() == [1, 1, 1, 2, 2, 3]
+    assert result["cn2"].tolist() == [0, 0, 1, 1, 2, 2]
+
+
 class LoadHetSnpsTests(unittest.TestCase):
     """Tests for cmdutil.load_het_snps and the _warn_if_baf_input_suspicious helper."""
 
