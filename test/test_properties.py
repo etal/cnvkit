@@ -411,6 +411,25 @@ class TestRollingMedian:
         result = rolling_median(x, width)
         assert not np.any(np.isnan(result))
 
+    @pytest.mark.parametrize(
+        "x",
+        [
+            [0.5, -1.0],
+            [0.5, -1.0, 2.0],
+            [0.5, np.nan, 2.0],
+            [0.5, np.nan, np.nan, 2.0],
+            [0.5, np.inf],
+            [np.inf, -np.inf],
+        ],
+    )
+    def test_two_or_three_values_give_median(self, x):
+        """The smoothed values are the overall median, not the input values."""
+        x = np.array(x)
+        finite = x[np.isfinite(x)]
+        median = np.median(finite) if len(finite) else np.nan
+        result = rolling_median(x, 0.5)
+        np.testing.assert_array_equal(result, np.full(len(x), median))
+
 
 class TestRollingShortInput:
     """Degenerate short-signal inputs must not crash (#891).

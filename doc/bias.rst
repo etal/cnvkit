@@ -64,7 +64,7 @@ The two sets of bins are counted separately, and ``fix`` counts only the bins th
 
 Whatever the fraction, the window holds at least 7 bins for the rolling median and 10 bins for LOWESS, or all of the bins if there are fewer.
 With the default rule, the minimum widens the window in sets of 16 bins or fewer for the rolling median, and of fewer than 100 bins for LOWESS.
-LOWESS is not fitted to fewer than 7 bins; the median of the set is then subtracted from each bin, which centers the bins without correcting a trend.
+No trend is fitted to fewer than 4 bins with the rolling median, or fewer than 7 bins with LOWESS; the median of the set is then subtracted from each bin, which centers the bins without correcting a trend.
 At and near bins with extremely low log2 ratios, such as homozygous deletions, LOWESS can be left without usable neighbors; the rolling median then estimates the bias there.
 
 A narrow window follows the bias trend more closely where it bends, in particular at the extremes of GC content, where a wide window flattens the fitted trend and under-corrects.
@@ -86,6 +86,7 @@ In version 0.9.14, the first with ``--bias-smoother loess``, LOWESS had no minim
 By default this affected every bin in a set of 15 bins or fewer in ``fix``, or of fewer than 40 bins in ``reference``.
 In sets of up to a few hundred bins, it could also set a bin with a very low log2 ratio, such as a homozygous deletion, to zero.
 Results obtained with this option on small panels should be recalculated, including the reference.
+In version 0.9.14 and earlier, the rolling median likewise removed the signal from a set of exactly 2 bins, such as 2 antitarget bins.
 
 
 GC content

@@ -84,11 +84,19 @@ def _pad_array(x: ndarray, wing: int) -> ndarray:
 
 
 def rolling_median(x: pd.Series, width: float) -> ndarray:
-    """Rolling median with mirrored edges."""
-    if len(x) < 2:
-        # Nothing to smooth; a single bin has no neighbors (#891).
-        # Guard before check_inputs, which can't form a valid window here.
-        return np.asarray(x, dtype=float)
+    """Rolling median with mirrored edges.
+
+    With 3 values or fewer, not counting missing ones, each smoothed value is
+    the median of the finite values.
+    """
+    x = pd.Series(x, dtype=float)
+    if x.count() <= 3:
+        # Guard before check_inputs, which can't form a window for 0 or 1 values
+        # (#891). For 2 values, the mirrored window holds the value itself twice
+        # and its neighbor once, so its median would be the input value. For 3,
+        # every window already has the overall median, unless there are missing
+        # values as well.
+        return np.full(len(x), x[np.isfinite(x)].median())
     x, wing, signal = check_inputs(x, width)  # type: ignore[misc]
     rolled = signal.rolling(2 * wing + 1, 1, center=True).median()  # type: ignore[union-attr]
     # if rolled.hasnans:

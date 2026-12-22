@@ -548,13 +548,19 @@ class ReferenceTests(unittest.TestCase):
         assert len(cnr) == len(log2)
         return cnr["log2"].to_numpy()
 
-    def test_fix_loess_keeps_signal_of_few_bins(self):
-        """LOESS bias correction of a small panel keeps the sample's signal."""
-        for n_bins, fraction in ((2, None), (6, None), (12, None), (30, 0.1)):
-            with self.subTest(n_bins=n_bins):
+    def test_fix_keeps_signal_of_few_bins(self):
+        """Bias correction of a small panel keeps the sample's signal."""
+        for smoother, n_bins, fraction in (
+            ("median", 2, None),
+            ("loess", 2, None),
+            ("loess", 6, None),
+            ("loess", 12, None),
+            ("loess", 30, 0.1),
+        ):
+            with self.subTest(smoother=smoother, n_bins=n_bins):
                 signal = np.random.default_rng(1).normal(size=n_bins)
                 log2 = self._fix_small_panel(
-                    signal, bias_smoother="loess", smoothing_window_fraction=fraction
+                    signal, bias_smoother=smoother, smoothing_window_fraction=fraction
                 )
                 self.assertGreater(np.corrcoef(log2, signal)[0, 1], 0.5)
 
