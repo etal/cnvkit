@@ -229,7 +229,9 @@ def export_bed(
         segments["cn"]
         if "cn" in segments
         else call.round_half_down(
-            call.absolute_pure(segments, ploidy, is_haploid_x_reference)
+            call.absolute_pure(
+                segments, ploidy, is_haploid_x_reference, diploid_parx_genome
+            )
         ).astype("int")
     )
     if show == "ploidy":
@@ -372,17 +374,11 @@ def segments2vcf(
     if "cn" in segments:
         out_dframe["ncopies"] = segments["cn"]
     else:
-        abs_dframe = call.absolute_dataframe(
-            segments,
-            ploidy,
-            1.0,
-            is_haploid_x_reference,
-            diploid_parx_genome,
-            is_sample_female,
-        )
-        out_dframe["ncopies"] = call.round_half_down(abs_dframe["absolute"]).astype(
-            "int"
-        )
+        out_dframe["ncopies"] = call.round_half_down(
+            call.absolute_pure(
+                segments, ploidy, is_haploid_x_reference, diploid_parx_genome
+            )
+        ).astype("int")
     abs_expect = call.absolute_expect(
         segments, ploidy, diploid_parx_genome, is_sample_female
     )

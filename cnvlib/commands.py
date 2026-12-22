@@ -1529,7 +1529,7 @@ def _cmd_call(args: argparse.Namespace) -> None:
     # (#341) and the audit log line ("Treating sample X as ...") apply
     # uniformly, not only on the purity-rescaled path. The threshold-method
     # branch of do_call doesn't consume ``is_sample_female`` directly
-    # (chrX reference copies come from ``-y`` alone in ``_reference_copies_pure``),
+    # (reference copies come from ``absolute_reference``, which doesn't use it),
     # so this is output-neutral in the common germline case.
     is_sample_female = verify_sample_sex(
         cnarr,

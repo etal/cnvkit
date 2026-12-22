@@ -1144,6 +1144,42 @@ class TestNeutralCopyNumber:
         np.testing.assert_allclose(result["log2"], log2, atol=1e-9)
 
 
+@pytest.mark.parametrize("purity", [None, 0.6])
+@pytest.mark.parametrize("ploidy", [2, 4])
+@pytest.mark.parametrize("method", ["threshold", "clonal"])
+def test_call_diploid_parx(method, ploidy, purity):
+    """With --diploid-parx-genome, PAR1 has autosomal copies on X, none on Y."""
+    segments = _mixture_segments(["chr1", "chrX", "chrX", "chrY", "chrY"], np.zeros(5))
+    segments[[1, 3], "start"] = 1_000_000
+    segments[[1, 3], "end"] = 1_001_000
+    for build, expect in [
+        (None, [ploidy] + [ploidy // 2] * 4),
+        ("grch38", [ploidy, ploidy, ploidy // 2, 0, ploidy // 2]),
+    ]:
+        args = (ploidy, True, build, False)
+        result = call.do_call(
+            segments,
+            method=method,
+            ploidy=ploidy,
+            purity=purity,
+            is_haploid_x_reference=True,
+            diploid_parx_genome=build,
+        )
+        assert result["cn"].tolist() == expect
+        assert not list(export.segments2vcf(result, *args))
+        for segs in (result, segments):
+            bed = export.export_bed(segs, *args, "S", "all")
+            assert bed["ncopies"].tolist() == expect
+
+
+@pytest.mark.parametrize("method", ["threshold", "clonal"])
+def test_call_roman_numeral_x_is_autosome(method):
+    """In yeast, chrX is the tenth chromosome, not a sex chromosome."""
+    segments = _mixture_segments(["chrVIII", "chrIX", "chrX", "chrXI"], np.zeros(4))
+    result = call.do_call(segments, None, method, is_haploid_x_reference=True)
+    assert result["cn"].tolist() == [2] * 4
+
+
 class LoadHetSnpsTests(unittest.TestCase):
     """Tests for cmdutil.load_het_snps and the _warn_if_baf_input_suspicious helper."""
 

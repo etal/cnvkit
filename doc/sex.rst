@@ -252,7 +252,10 @@ In order to avoid this, the option ``--diploid-parx-genome <genome-build>`` can
 be used for all affected commands. This will cause cnvkit to treat the PAR1/2
 on chromosome X as effectively autosomal (i.e. the expected copy number is the
 same for females and males, the sex prediction expects the same coverage on X
-in PAR1/2 for both sexes, etc.)
+in PAR1/2 for both sexes, etc.), and to expect no copies of PAR1/2 on chromosome
+Y. Versions of CNVkit before 0.9.15 did not apply the option to the copy numbers
+assigned by :ref:`batch`, by :ref:`call` without ``--purity`` or with
+``-m threshold``, or by ``export bed`` to segments without a "cn" column.
 
 The supported builds are ``grch37`` and ``grch38``; the UCSC names ``hg19`` and
 ``hg38`` are accepted as aliases, since their chromosome X and Y coordinates
