@@ -219,22 +219,22 @@ def export_bed(
         - integer copy number
 
     By default (show="ploidy"), skip regions where copy number is the default
-    ploidy, i.e. equal to 2 or the value set by --ploidy.
-    If show="variant", skip regions where copy number is neutral, i.e. equal to
-    the reference ploidy on autosomes, or half that on sex chromosomes.
+    ploidy, i.e. equal to 2 or the value set by --ploidy, rounded to an integer.
+    If show="variant", skip regions where copy number is neutral, i.e. as expected
+    for the ploidy and the sample's sex (see `call.absolute_expect`).
     """
     out = segments.data.reindex(columns=["chromosome", "start", "end"])
     out["label"] = label if label else segments["gene"]
     out["ncopies"] = (
         segments["cn"]
         if "cn" in segments
-        else call.absolute_pure(segments, ploidy, is_haploid_x_reference)
-        .round()
-        .astype("int")
+        else call.round_half_down(
+            call.absolute_pure(segments, ploidy, is_haploid_x_reference)
+        ).astype("int")
     )
     if show == "ploidy":
         # Skip regions of default ploidy
-        out = out[out["ncopies"] != ploidy]
+        out = out[out["ncopies"] != call.round_half_down(ploidy)]
     elif show == "variant":
         # Skip regions of non-neutral copy number
         exp_copies = call.absolute_expect(
@@ -371,9 +371,6 @@ def segments2vcf(
 
     if "cn" in segments:
         out_dframe["ncopies"] = segments["cn"]
-        abs_expect = call.absolute_expect(
-            segments, ploidy, diploid_parx_genome, is_sample_female
-        )
     else:
         abs_dframe = call.absolute_dataframe(
             segments,
@@ -383,8 +380,12 @@ def segments2vcf(
             diploid_parx_genome,
             is_sample_female,
         )
-        out_dframe["ncopies"] = abs_dframe["absolute"].round().astype("int")
-        abs_expect = abs_dframe["expect"]
+        out_dframe["ncopies"] = call.round_half_down(abs_dframe["absolute"]).astype(
+            "int"
+        )
+    abs_expect = call.absolute_expect(
+        segments, ploidy, diploid_parx_genome, is_sample_female
+    )
     idx_losses = out_dframe["ncopies"] < abs_expect
 
     svlen = segments.end - segments.start

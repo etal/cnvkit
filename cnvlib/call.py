@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -233,9 +233,13 @@ def do_call(
                 purity,
                 outarr["baf"],
                 tumor_copies=absolutes,
-                normal_copies=absolute_expect(
-                    outarr, ploidy, diploid_parx_genome, is_sample_female
-                ),
+                normal_copies=get_as_dframe_and_set_reference_and_expect_copies(
+                    outarr,
+                    ploidy,
+                    is_haploid_x_reference,
+                    diploid_parx_genome,
+                    is_sample_female,
+                )["expect"],
             )
     elif method == "clonal":
         # Estimate absolute copy numbers from the original log2 values
@@ -252,9 +256,9 @@ def do_call(
                 "the default thresholds are for diploid genomes",
                 tumor_ploidy,
             )
-            # Round halves down, as for a log2 ratio equal to a threshold
-            absolutes = np.ceil(
-                absolute_pure(outarr, tumor_ploidy, is_haploid_x_reference) - 0.5
+            # The allele copy numbers split this integer, as with thresholds
+            absolutes = round_half_down(
+                absolute_pure(outarr, tumor_ploidy, is_haploid_x_reference)
             )
         else:
             tokens = ["%g => %d" % (thr, i) for i, thr in enumerate(thresholds)]
@@ -264,7 +268,7 @@ def do_call(
             )
 
     if method != "none":
-        outarr["cn"] = absolutes.round().astype("int")
+        outarr["cn"] = round_half_down(absolutes).astype("int")
         if "baf" in outarr:
             # Calculate major and minor allelic copy numbers (s.t. cn1 >= cn2)
             upper_baf = ((outarr["baf"] - 0.5).abs() + 0.5).fillna(1.0).to_numpy()
@@ -317,17 +321,11 @@ def log2_ratios(
     is_haploid_x_reference: bool,
     diploid_parx_genome: str | None,
     min_abs_val: float = 1e-3,
-    round_to_int: bool = False,
 ) -> Series:
     """Convert absolute copy numbers to log2 ratios.
 
-    Optionally round copy numbers to integers.
-
     Account for reference sex & ploidy of sex chromosomes.
     """
-    # Round absolute copy numbers to integer values
-    if round_to_int:
-        absolutes = absolutes.round()
     # Avoid a logarithm domain error
     ratios = np.log2(np.maximum(absolutes / ploidy, min_abs_val))
     # Adjust sex chromosomes to be relative to the reference
@@ -488,7 +486,8 @@ def absolute_expect(
     """Absolute integer number of expected copies in each bin.
 
     I.e. the given ploidy for autosomes, and XY or XX sex chromosome counts
-    according to the sample's specified chromosomal sex.
+    according to the sample's specified chromosomal sex. These are rounded like
+    the called copy numbers, to be comparable with them.
     """
     is_haploid_x_reference = (
         True  # the reference sex doesn't matter for the expect column calculation
@@ -496,7 +495,7 @@ def absolute_expect(
     df = get_as_dframe_and_set_reference_and_expect_copies(
         cnarr, ploidy, is_haploid_x_reference, diploid_parx_genome, is_sample_female
     )
-    exp_copies = df["expect"]
+    exp_copies: Series = round_half_down(df["expect"]).astype("int")
     return exp_copies
 
 
@@ -506,10 +505,10 @@ def absolute_reference(
     diploid_parx_genome: str | None,
     is_haploid_x_reference: bool,
 ) -> Series:
-    """Absolute integer number of reference copies in each bin.
+    """Absolute number of reference copies in each bin, not rounded.
 
-    I.e. the given ploidy for autosomes, 1 or 2 X according to the reference
-    sex, and always 1 copy of Y.
+    I.e. the given ploidy for autosomes, the same or half of it for X according
+    to the reference sex, and always half of it for Y.
     """
     is_sample_female = (
         True  # the sample sex doesn't matter for the reference column calculation
@@ -533,40 +532,49 @@ def get_as_dframe_and_set_reference_and_expect_copies(
     For sex chromosomes, these values may not be the same ploidy as the
     autosomes. The "reference" number is the chromosome's ploidy in the
     CNVkit reference, while "expect" is the chromosome's neutral ploidy in the
-    given sample, based on the specified sex of each. E.g., given a female
+    given sample, based on the specified sex of each. E.g., given a diploid female
     sample and a male reference, on chromosome X the "reference" value is 1 but
-    "expect" is 2. Note that the "reference" value for chromosome Y is always 1
-    (better: `ploidy / 2`, see implementation below) to avoid divide-by-zero
-    problems. The default reference is thus XXY (i.e. Klinefelter syndrome).
+    "expect" is 2. Note that the "reference" value for chromosome Y is always
+    `ploidy / 2` to avoid divide-by-zero problems. The default reference is thus
+    XXY (i.e. Klinefelter syndrome).
 
     Returns
     -------
-    tuple
-        A pair of integers: number of copies in the reference, and expected in
-        the sample.
+    DataFrame
+        The input table with the columns "reference" and "expect", which are not
+        rounded to integers.
     """
     df = cnarr.copy().data
 
     # Set all to default value (i.e. for autsosomes):
-    df["reference"] = np.repeat(ploidy, len(df))
-    df["expect"] = np.repeat(ploidy, len(df))
+    df["reference"] = float(ploidy)
+    df["expect"] = float(ploidy)
 
     df.loc[cnarr.chr_x_filter(diploid_parx_genome), "reference"] = (
-        ploidy // 2 if is_haploid_x_reference else ploidy
+        ploidy / 2 if is_haploid_x_reference else ploidy
     )
     df.loc[cnarr.chr_x_filter(diploid_parx_genome), "expect"] = (
-        ploidy if is_sample_female else ploidy // 2
+        ploidy if is_sample_female else ploidy / 2
     )
 
-    df.loc[cnarr.chr_y_filter(diploid_parx_genome), "reference"] = ploidy // 2
+    df.loc[cnarr.chr_y_filter(diploid_parx_genome), "reference"] = ploidy / 2
     df.loc[cnarr.chr_y_filter(diploid_parx_genome), "expect"] = (
-        0 if is_sample_female else ploidy // 2
+        0 if is_sample_female else ploidy / 2
     )
     if diploid_parx_genome is not None:
         # PAR1/2 are not covered on Y at all.
         df.loc[cnarr.pary_filter(diploid_parx_genome), "reference"] = 0
         df.loc[cnarr.pary_filter(diploid_parx_genome), "expect"] = 0
     return df
+
+
+def round_half_down(copies: Any) -> Any:
+    """Round to the nearest integer, and halves down.
+
+    This matches `absolute_threshold`, where a log2 ratio equal to a threshold is
+    assigned the lower copy number.
+    """
+    return np.ceil(copies - 0.5)
 
 
 def _reference_copies_pure(

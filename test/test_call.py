@@ -1084,6 +1084,66 @@ class TestCallDefaultThresholds:
         assert len(call.do_call(_mixture_segments("chr1", []), ploidy=4)) == 0
 
 
+class TestNeutralCopyNumber:
+    """A copy-neutral segment has the neutral copy number at any ploidy."""
+
+    @pytest.mark.parametrize("method", ["threshold", "clonal"])
+    @pytest.mark.parametrize("ploidy", [2, 3, 3.1, 3.9, 4])
+    @pytest.mark.parametrize("is_sample_female", [True, False])
+    def test_called_filtered_and_exported(self, method, ploidy, is_sample_female):
+        chroms = ["chr1", "chr1", "chrX", "chrX"]
+        log2 = np.array([0.0, 0, 0, 0])
+        if not is_sample_female:
+            chroms += ["chrY", "chrY"]
+            log2 = np.array([0.0, 0, -1, -1, 0, 0])
+        segments = _mixture_segments(chroms, log2)
+        called = call.do_call(
+            segments, None, method, ploidy, is_sample_female=is_sample_female
+        )
+        expect = call.absolute_expect(called, ploidy, None, is_sample_female)
+        assert called["cn"].tolist() == expect.tolist()
+        assert called["cn"].iat[0] == round(ploidy)
+
+        merged = call.do_call(
+            segments,
+            None,
+            method,
+            ploidy,
+            is_sample_female=is_sample_female,
+            filters=["cn"],
+        )
+        assert len(merged) == len(set(chroms))
+
+        for segs in (called, segments):
+            args = (segs, ploidy, False, None, is_sample_female)
+            assert len(export.export_bed(*args, "S", "variant")) == 0
+            assert not list(export.segments2vcf(*args))
+        by_ploidy = export.export_bed(
+            called, ploidy, False, None, is_sample_female, "S", "ploidy"
+        )
+        assert "chr1" not in set(by_ploidy["chromosome"])
+
+    @pytest.mark.parametrize("is_sample_female", [True, False])
+    @pytest.mark.parametrize("is_haploid_x_reference", [True, False])
+    @pytest.mark.parametrize("ploidy", [2, 3, 3.5])
+    def test_purity_keeps_neutral_log2(
+        self, ploidy, is_haploid_x_reference, is_sample_female
+    ):
+        """Rescaling for purity does not move copy-neutral sex chromosomes."""
+        x_log2 = is_haploid_x_reference - (not is_sample_female)
+        log2 = [0, x_log2] if is_sample_female else [0, x_log2, 0]
+        result = call.do_call(
+            _mixture_segments(["chr1", "chrX", "chrY"][: len(log2)], log2),
+            None,
+            "none",
+            ploidy,
+            0.5,
+            is_haploid_x_reference,
+            is_sample_female,
+        )
+        np.testing.assert_allclose(result["log2"], log2, atol=1e-9)
+
+
 class LoadHetSnpsTests(unittest.TestCase):
     """Tests for cmdutil.load_het_snps and the _warn_if_baf_input_suspicious helper."""
 

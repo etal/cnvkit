@@ -1243,9 +1243,9 @@ absolute integer copy number of each segment.
 
 The "clonal" method converts the log2 values to absolute scale using the given
 ``--ploidy`` (or the tumor ploidy in the ``--purity-file``), then simply rounds
-the absolute copy number values to the nearest integer. This method is reasonable
-for germline samples, highly pure tumor samples (e.g. cell lines), or when the
-tumor fraction is accurately known and specified with ``--purity``.
+the absolute copy number values to the nearest integer (halves down). This method
+is reasonable for germline samples, highly pure tumor samples (e.g. cell lines), or
+when the tumor fraction is accurately known and specified with ``--purity``.
 
 The "threshold" method applies fixed log2 ratio cutoff values for each
 integer copy number state. This approach can be an alternative to specifying
