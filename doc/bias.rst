@@ -52,6 +52,32 @@ encouraged to compare the two options on representative samples from their
 own data.
 
 
+Smoothing window
+----------------
+
+The smoother estimates the bias of each bin from a window of bins with similar values of the biasing trait.
+The width of the window is a fraction of the number of bins being corrected.
+The :ref:`reference` command, for each normal sample that goes into a pooled reference, and the :ref:`fix` command, for the test sample, choose that fraction by the same rule: :math:`\max(0.01, 1/\sqrt{n})`, where :math:`n` is the number of target or antitarget bins.
+The window is therefore 0.1 for 100 bins and narrows to 0.01 for 10,000 bins or more, where it holds at least 100 bins.
+When there are fewer than 100 bins, the window is wider than 0.1.
+The two sets of bins are counted separately, and ``fix`` counts only the bins that pass its filters, so the two commands can differ slightly in the fraction they use for the same panel.
+
+A narrow window follows the bias trend more closely where it bends, in particular at the extremes of GC content, where a wide window flattens the fitted trend and under-corrects.
+A wide window averages over more bins, so the fitted trend carries less of the sample's own noise into the corrected values.
+The error that a narrow window adds is small beside the spread of the bins themselves, whereas the error that a wide window leaves is systematic: it recurs in the same bins of every sample.
+On the hybrid-capture test panels distributed with CNVkit, which have 6,000 to 7,000 target bins, a window of 0.1 in both commands left the 2% of target bins with the highest GC content 0.2 to 0.3 log2 units away from the other bins, against 0.03 to 0.06 with the default rule.
+
+The option ``--smoothing-window-fraction`` of ``reference``, ``fix`` and :ref:`batch` sets the fraction directly, for both the target and antitarget bins.
+Use the same value to build a reference and to correct the samples that are compared with it; ``batch`` does so when it builds the reference itself.
+A reference and a sample that were corrected with different windows do not cancel what each correction leaves behind, which raises the bin-level spread of the copy ratios.
+
+The rule has changed between versions.
+Through CNVkit 0.9.9, both commands used a window of 0.1.
+In versions 0.9.10 to 0.9.14, ``fix`` used the rule above while ``reference`` still used 0.1.
+A reference built with version 0.9.14 or earlier was therefore corrected with a window of 0.1, and should be rebuilt before it is used with a later version.
+Where that is not possible, ``fix --smoothing-window-fraction 0.1`` matches the window of the existing reference.
+
+
 GC content
 ----------
 

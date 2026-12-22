@@ -903,7 +903,9 @@ reference was built without those corrections), ``fix`` will skip them too (with
 a warning). If you constructed the reference but then called ``fix`` with a
 different set of bias correction flags, the biases could be over- or
 under-corrected in the test sample -- so use the options ``--no-gc``,
-``--no-rmask`` and ``--no-edge`` consistently or not at all.
+``--no-rmask`` and ``--no-edge`` consistently or not at all. The same holds for
+the option ``--smoothing-window-fraction``, which sets the width of the window
+that each correction smooths over; see :doc:`bias` for the default.
 
 CNVkit filters out bins failing certain predefined criteria: those where the
 reference log2 read depth is below a threshold (default -5), or the spread of read

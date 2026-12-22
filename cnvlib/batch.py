@@ -53,6 +53,7 @@ def batch_make_reference(
     do_cluster: bool,
     cluster_method: str = "hierarchical",
     bias_smoother: str = "median",
+    smoothing_window_fraction: float | None = None,
     no_overlap: bool = False,
     zero_coverage_floor: str = "fixed",
     intergenic_bin_scale: float | None = None,
@@ -467,6 +468,7 @@ def batch_make_reference(
             do_cluster=do_cluster,
             cluster_method=cluster_method,
             bias_smoother=bias_smoother,
+            smoothing_window_fraction=smoothing_window_fraction,
         )
     if not output_reference:
         output_reference = os.path.join(output_dir, "reference.cnn")
@@ -522,6 +524,7 @@ def batch_run_sample(
     fasta: str | None = None,
     sample_sex: str | None = None,
     bias_smoother: str = "median",
+    smoothing_window_fraction: float | None = None,
     reuse_coverage: bool = False,
     no_overlap: bool = False,
     zero_coverage_floor: str = "fixed",
@@ -591,6 +594,7 @@ def batch_run_sample(
         do_edge=(seq_method == "hybrid"),
         do_rmask=True,
         do_cluster=do_cluster,
+        smoothing_window_fraction=smoothing_window_fraction,
         bias_smoother=bias_smoother,
     )
     tabio.write(cnarr, sample_pfx + ".cnr")

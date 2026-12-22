@@ -2,12 +2,15 @@
 """Tests for the reference command (and clustering used to build references)."""
 
 import argparse
+import contextlib
+import io
 import logging
 import os
 import shutil
 import tempfile
 import unittest
 import warnings
+from unittest import mock
 
 import pytest
 
@@ -341,6 +344,113 @@ class ReferenceTests(unittest.TestCase):
         # Blank antitargets (WGS or amplicon)
         cnr = commands.do_fix(tgt_bins, blank_bins, ref[~is_bg])
         self.assertTrue(0 < len(cnr) <= len(tgt_bins))
+
+    def test_fix_smoothing_window_fraction(self):
+        """The default window is max(0.01, 1/sqrt(n)) of the filtered bins.
+
+        Giving that fraction explicitly reproduces the default output exactly,
+        on either side of the 10,000 bins where the 0.01 floor takes effect.
+        The other branch of the rule, and 0.1, the window that 'reference'
+        used through version 0.9.14, give different values.
+        """
+        full_ref = cnvlib.read("formats/reference-tr.cnn")
+        blank_bins = cnary.CopyNumArray([])
+        rng = np.random.default_rng(42)
+        for label, ref, is_floored in (
+            ("above the floor", full_ref[full_ref["gene"] != "Background"], False),
+            ("at the floor", full_ref, True),
+        ):
+            with self.subTest(label):
+                bins = ref.copy()
+                bins.log2 += rng.standard_normal(len(bins)) / 5
+
+                def fixed_log2(fraction):
+                    cnr = commands.do_fix(
+                        bins, blank_bins, ref, smoothing_window_fraction=fraction
+                    )
+                    return cnr["log2"].to_numpy()
+
+                default_log2 = fixed_log2(None)
+                # With no antitarget bins, the output holds exactly the bins
+                # that the default fraction was calculated from
+                n_bins = len(default_log2)
+                self.assertEqual(n_bins > 10000, is_floored)
+                unfloored = n_bins**-0.5
+                if is_floored:
+                    expected, others = 0.01, (unfloored, 0.1)
+                else:
+                    expected, others = unfloored, (0.01, 0.1)
+                np.testing.assert_array_equal(fixed_log2(expected), default_log2)
+                for other in others:
+                    max_shift = np.abs(fixed_log2(other) - default_log2).max()
+                    self.assertGreater(max_shift, 0.01, other)
+
+    def test_reference_smoothing_window_fraction(self):
+        """'reference' corrects each normal sample with the window of 'fix'.
+
+        Every bias correction of every sample receives the default that 'fix'
+        would choose for that many bins, or the explicit fraction if one is
+        given. A GC column is added to the coverage files so that the
+        antitarget bins are corrected too.
+        """
+        tmpdir = tempfile.mkdtemp()
+        try:
+            rng = np.random.default_rng(42)
+            fnames: dict[str, list[str]] = {"target": [], "antitarget": []}
+            n_bins = {}
+            for kind in fnames:
+                gc = None
+                for sample in ("female01", "female02"):
+                    cnarr = cnvlib.read(f"formats/{sample}.{kind}coverage.cnn")
+                    if gc is None:
+                        gc = rng.uniform(0.3, 0.7, len(cnarr))
+                    cnarr["gc"] = gc
+                    fname = os.path.join(tmpdir, f"{sample}.{kind}coverage.cnn")
+                    tabio.write(cnarr, fname)
+                    fnames[kind].append(fname)
+                n_bins[kind] = len(cnarr)
+
+            def window_fractions(fraction):
+                with mock.patch.object(
+                    fix, "center_by_window", wraps=fix.center_by_window
+                ) as spy:
+                    commands.do_reference(
+                        fnames["target"],
+                        fnames["antitarget"],
+                        smoothing_window_fraction=fraction,
+                    )
+                return [used.args[1] for used in spy.call_args_list]
+
+            # Per sample: GC and edge for the targets, GC for the antitargets
+            expected_default = 2 * (
+                2 * [fix.default_window_fraction(n_bins["target"])]
+                + [fix.default_window_fraction(n_bins["antitarget"])]
+            )
+            self.assertNotIn(0.1, expected_default)
+            self.assertCountEqual(window_fractions(None), expected_default)
+            self.assertEqual(window_fractions(0.05), 6 * [0.05])
+        finally:
+            shutil.rmtree(tmpdir)
+
+    def test_smoothing_window_fraction_range(self):
+        """The option accepts only a fraction strictly between 0 and 1."""
+        for argv in (
+            ["fix", "t.cnn", "a.cnn", "-r", "ref.cnn"],
+            ["reference", "t.cnn", "a.cnn"],
+            ["batch", "s.bam", "-r", "ref.cnn"],
+        ):
+            self.assertIsNone(commands.AP.parse_args(argv).smoothing_window_fraction)
+            args = commands.AP.parse_args([*argv, "--smoothing-window-fraction", "0.1"])
+            self.assertEqual(args.smoothing_window_fraction, 0.1)
+            for bad_value in ("0", "1", "25", "-0.1", "nan"):
+                with (
+                    self.subTest(command=argv[0], value=bad_value),
+                    contextlib.redirect_stderr(io.StringIO()),
+                    self.assertRaises(SystemExit),
+                ):
+                    commands.AP.parse_args(
+                        [*argv, "--smoothing-window-fraction", bad_value]
+                    )
 
     def test_fix_half_read_floor_moves_only_empty_bins(self):
         """A sample's zero-depth floor does not reach its other bins in 'fix'.
