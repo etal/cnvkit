@@ -759,9 +759,9 @@ class TestLog2RatioToAbsolute:
     """Invariants for _log2_ratio_to_absolute (purity-corrected)."""
 
     @given(_LOG2_FLOATS, _POSITIVE_FLOATS, _POSITIVE_FLOATS)
-    def test_purity_one_equals_pure(self, log2_ratio, ref_copies, expect_copies):
+    def test_purity_one_equals_pure(self, log2_ratio, ref_copies, normal_copies):
         """With purity=1, the impure formula reduces to the pure formula."""
-        impure = _log2_ratio_to_absolute(log2_ratio, ref_copies, expect_copies, 1.0)
+        impure = _log2_ratio_to_absolute(log2_ratio, ref_copies, normal_copies, 1.0)
         pure = _log2_ratio_to_absolute_pure(log2_ratio, ref_copies)
         assert abs(impure - pure) < 1e-9
 
@@ -772,8 +772,7 @@ class TestLog2RatioToAbsolute:
         ),
     )
     def test_neutral_log2_gives_expected_copies(self, copies, purity):
-        """When log2=0, autosomal result equals the expected copy number."""
-        # For autosomes: ref_copies == expect_copies, neutral log2 = 0
+        """When log2=0, tumor and normal cells of the same ploidy are neutral."""
         result = _log2_ratio_to_absolute(0.0, copies, copies, purity)
         assert abs(result - copies) < 1e-9
 

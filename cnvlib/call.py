@@ -47,6 +47,7 @@ def do_call(
         0.2,
         0.7,
     ),
+    tumor_ploidy: float | None = None,
 ) -> CopyNumArray:
     """Assign absolute integer copy number to each segment.
 
@@ -68,7 +69,7 @@ def do_call(
         calculated. These are missing (NaN), and 'nbaf' is 0, for segments
         without heterozygous SNPs of known allele frequency, also if the whole
         array has none. Both allele copy numbers of a segment with zero copies
-        are 0, however.
+        are 0, however, and if rescaled for purity, its 'baf' is missing.
     method : str, optional
         Calling method to use. Options:
         - 'threshold': Apply log2 ratio thresholds (default)
@@ -76,11 +77,14 @@ def do_call(
         - 'none': Skip copy number calling, only apply filters
         Default: 'threshold'
     ploidy : float, optional
-        Expected baseline ploidy of the sample. Usually 2 for diploid.
+        Ploidy of the normal cells: the neutral copy number of the autosomes,
+        which log2 ratios are relative to unless `tumor_ploidy` is given.
+        Usually 2 for diploid.
         Default: 2
     purity : float, optional
         Estimated tumor purity (0.0 to 1.0). If provided and < 1.0, log2
-        ratios will be rescaled to account for normal cell contamination.
+        ratios and B-allele frequencies will be rescaled to account for
+        normal cell contamination.
         Default: None (assume pure sample)
     is_haploid_x_reference : bool, optional
         Whether the reference sample is male (haploid X chromosome).
@@ -109,6 +113,11 @@ def do_call(
         Format: (del_threshold, loss_threshold, gain_threshold, amp_threshold)
         These map to copy numbers [0, 1, 2, 3, 4+] respectively.
         Default: (-1.1, -0.25, 0.2, 0.7)
+    tumor_ploidy : float, optional
+        Copy number of the tumor cells' autosomes at log2 = 0, if it was
+        estimated together with `purity`, as by `do_purity`. The normal cells
+        still have the copy number given by `ploidy`.
+        Default: None (same as `ploidy`)
 
     Returns
     -------
@@ -127,7 +136,8 @@ def do_call(
 
     See Also
     --------
-    absolute_clonal : Calculate absolute copy numbers for pure samples
+    absolute_clonal : Calculate absolute copy numbers, given the purity
+    absolute_pure : Calculate absolute copy numbers for pure samples
     absolute_threshold : Apply log2 thresholds to call copy numbers
     rescale_baf : Rescale B-allele frequencies for tumor purity
 
@@ -156,6 +166,9 @@ def do_call(
                 f"Post-CN operations {post_cn_requested} require copy number "
                 "calling; cannot be used with method='none'"
             )
+
+    if tumor_ploidy is None:
+        tumor_ploidy = ploidy
 
     outarr = cnarr.copy()
     if filters:
@@ -189,11 +202,13 @@ def do_call(
         if method == "clonal":
             logging.info(
                 "Calling copy number with clonal ploidy %g, rescaled for purity %g",
-                ploidy,
+                tumor_ploidy,
                 purity,
             )
         else:
-            logging.info("Rescaling sample with purity %g, ploidy %g", purity, ploidy)
+            logging.info(
+                "Rescaling sample with purity %g, ploidy %g", purity, tumor_ploidy
+            )
         absolutes = absolute_clonal(
             outarr,
             ploidy,
@@ -201,25 +216,37 @@ def do_call(
             is_haploid_x_reference,
             diploid_parx_genome,
             is_sample_female,
+            tumor_ploidy,
         )
         # Recalculate sample log2 ratios after rescaling for purity
         outarr["log2"] = log2_ratios(
-            outarr, absolutes, ploidy, is_haploid_x_reference, diploid_parx_genome
+            outarr,
+            absolutes,
+            tumor_ploidy,
+            is_haploid_x_reference,
+            diploid_parx_genome,
         )
         if variants is not None:
             # Rescale b-allele frequencies for purity
-            outarr["baf"] = rescale_baf(purity, outarr["baf"])
+            outarr["baf"] = rescale_baf(
+                purity,
+                outarr["baf"],
+                tumor_copies=absolutes,
+                normal_copies=absolute_expect(
+                    outarr, ploidy, diploid_parx_genome, is_sample_female
+                ),
+            )
     elif method == "clonal":
         # Estimate absolute copy numbers from the original log2 values
-        logging.info("Calling copy number with clonal ploidy %g", ploidy)
-        absolutes = absolute_pure(outarr, ploidy, is_haploid_x_reference)
+        logging.info("Calling copy number with clonal ploidy %g", tumor_ploidy)
+        absolutes = absolute_pure(outarr, tumor_ploidy, is_haploid_x_reference)
 
     if method == "threshold":
         # Apply cutoffs to either original or rescaled log2 values
         tokens = ["%g => %d" % (thr, i) for i, thr in enumerate(thresholds)]
         logging.info("Calling copy number with thresholds: %s", ", ".join(tokens))
         absolutes = absolute_threshold(
-            outarr, ploidy, thresholds, is_haploid_x_reference
+            outarr, tumor_ploidy, thresholds, is_haploid_x_reference
         )
 
     if method != "none":
@@ -247,7 +274,7 @@ def do_call(
                 # Merge only adjacent copy-neutral segments
                 logging.info("Applying filter 'cn' (neutral only)")
                 expected_cn = absolute_expect(
-                    outarr, ploidy, diploid_parx_genome, is_sample_female
+                    outarr, tumor_ploidy, diploid_parx_genome, is_sample_female
                 )
                 outarr = segfilters.cn_neutral(outarr, expected_cn)
             else:
@@ -362,6 +389,7 @@ def absolute_clonal(
     is_haploid_x_reference: bool,
     diploid_parx_genome: str | None,
     is_sample_female: bool,
+    tumor_ploidy: float | None = None,
 ) -> Series:
     """Calculate absolute copy number values from segment or bin log2 ratios."""
     df = absolute_dataframe(
@@ -371,6 +399,7 @@ def absolute_clonal(
         is_haploid_x_reference,
         diploid_parx_genome,
         is_sample_female,
+        tumor_ploidy,
     )
 
     return df["absolute"]
@@ -402,17 +431,30 @@ def absolute_dataframe(
     is_haploid_x_reference: bool,
     diploid_parx_genome: str | None,
     is_sample_female: bool,
+    tumor_ploidy: float | None = None,
 ) -> DataFrame:
-    """Absolute, expected and reference copy number in a DataFrame."""
+    """Absolute, expected and reference copy number in a DataFrame.
+
+    By default the autosomes have `ploidy` copies at log2 = 0 in normal and tumor
+    cells alike. If `tumor_ploidy` is given, it replaces `ploidy` in the tumor
+    cells, to which "absolute" and "reference" then refer.
+    """
     df = get_as_dframe_and_set_reference_and_expect_copies(
         cnarr, ploidy, is_haploid_x_reference, diploid_parx_genome, is_sample_female
     )
+    tumor_scale = mixture_scale = 1.0
+    if tumor_ploidy is not None:
+        # Copies at log2 = 0, relative to normal cells: in the tumor cells, and in
+        # the average cell of the sample
+        tumor_scale = tumor_ploidy / ploidy
+        mixture_scale = 1 + purity * (tumor_scale - 1)
     df["absolute"] = df.apply(
         lambda row: _log2_ratio_to_absolute(
-            row["log2"], row["reference"], row["expect"], purity
+            row["log2"], row["reference"] * mixture_scale, row["expect"], purity
         ),
         axis=1,
     )
+    df["reference"] *= tumor_scale
     nan_mask = df["log2"].isna()
     if nan_mask.any():
         logging.warning(
@@ -533,8 +575,8 @@ def _reference_copies_pure(
 
 def _log2_ratio_to_absolute(
     log2_ratio: float,
-    ref_copies: int,
-    expect_copies: int,
+    ref_copies: float,
+    normal_copies: float,
     purity: float | None = None,
 ) -> float:
     """Transform a log2 ratio to absolute linear scale (for an impure sample).
@@ -550,8 +592,9 @@ def _log2_ratio_to_absolute(
     With rescaling for purity::
 
         let v = log2 ratio value, p = tumor purity,
-            r = reference ploidy, x = expected ploidy,
-            n = tumor ploidy ("ncopies" above);
+            r = copies in the average cell of the sample at v = 0,
+            x = copies in a normal cell,
+            n = copies in a tumor cell ("ncopies" above);
 
         v = log_2(p*n/r + (1-p)*x/r)
         2^v = p*n/r + (1-p)*x/r
@@ -564,7 +607,7 @@ def _log2_ratio_to_absolute(
         n = r*2^v
     """
     if purity and purity < 1.0:
-        ncopies = (ref_copies * 2**log2_ratio - expect_copies * (1 - purity)) / purity
+        ncopies = (ref_copies * 2**log2_ratio - normal_copies * (1 - purity)) / purity
         # Absolute copy number is physically >= 0. For a segment deleted below
         # the (1 - purity) normal-contamination floor (e.g. a homozygous
         # deletion, or the NULL_LOG2_COVERAGE sentinel from zero-coverage bins),
@@ -593,23 +636,42 @@ def _log2_ratio_to_absolute_pure(log2_ratio: float, ref_copies: float) -> float:
     return ncopies
 
 
-def rescale_baf(purity: float, observed_baf: Series, normal_baf: float = 0.5) -> Series:
+def rescale_baf(
+    purity: float,
+    observed_baf: Series,
+    normal_baf: float = 0.5,
+    tumor_copies: Series | float = 2,
+    normal_copies: Series | float = 2,
+) -> Series:
     """Adjust B-allele frequencies for sample purity.
+
+    Tumor and normal cells contribute DNA to a segment in proportion to their
+    copy numbers of it, `tumor_copies` (which need not be integers) and
+    `normal_copies`. Where these are equal, as by default, the tumor's share of
+    the DNA is the purity.
 
     Math::
 
-        t_baf*purity + n_baf*(1-purity) = obs_baf
-        obs_baf - n_baf * (1-purity) = t_baf * purity
-        t_baf = (obs_baf - n_baf * (1-purity))/purity
+        share = purity*tumor_copies
+                / (purity*tumor_copies + (1-purity)*normal_copies)
+        t_baf*share + n_baf*(1-share) = obs_baf
+        t_baf = (obs_baf - n_baf * (1-share))/share
+
+    Where `tumor_copies` rounds to 0, the reads come from the normal cells, and
+    the result is NaN.
 
     Values outside [0, 1] indicate the purity estimate is inconsistent with
-    the observed allele frequencies (e.g. purity is too low, or the input
-    VCF contains somatic rather than heterozygous germline variants).
+    the observed allele frequencies (e.g. purity is too low, the tumor has
+    undergone whole-genome duplication, or the input VCF contains somatic
+    rather than heterozygous germline variants).
     Out-of-range values are clamped to [0, 1]; a warning logs the count of
     affected segments. NaN values pass through unchanged.
     """
+    tumor_dna = purity * tumor_copies
+    total_dna = tumor_dna + (1 - purity) * normal_copies
+    share = np.where(np.round(tumor_copies) > 0, tumor_dna / total_dna, np.nan)
     # ENH: use normal_baf array if available
-    tumor_baf = (observed_baf - normal_baf * (1 - purity)) / purity
+    tumor_baf = (observed_baf - normal_baf * (1 - share)) / share
     # NaN comparisons yield False, so NaN segments are not counted or clamped.
     # The tolerance avoids spurious warnings for values within float noise of 0/1.
     n_bad = int(

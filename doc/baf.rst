@@ -187,24 +187,49 @@ BAF rescaling for purity
 
 When ``cnvkit call --purity P`` is run with a VCF, the per-segment observed
 BAF is rescaled to estimate the BAF of pure tumor cells. The model assumes
-the observed BAF is a mixture of tumor and normal contributions:
+the observed BAF is a mixture of tumor and normal contributions, each in
+proportion to the DNA it adds to the segment. Tumor cells with :math:`n` copies
+of a segment, at tumor purity :math:`p`, contribute the share
 
 .. math::
 
-    \text{obs\_baf} = p \cdot \text{tumor\_baf} + (1 - p) \cdot \text{normal\_baf}
+    s = \frac{p \cdot n}{p \cdot n + (1 - p) \cdot N}
 
-where :math:`p` is the tumor purity and the normal contribution is at the
-heterozygous baseline :math:`\text{normal\_baf} = 0.5`. Solving for the
-tumor BAF:
+of the segment's DNA, where :math:`N` is the copy number of the normal cells: the
+value of ``--ploidy``, 2 by default, or on chromosome X or Y the number of copies
+expected for the sample's sex. The observed BAF is then
 
 .. math::
 
-    \text{tumor\_baf} = \frac{\text{obs\_baf} - 0.5 \cdot (1 - p)}{p}
+    \text{obs\_baf} = s \cdot \text{tumor\_baf} + (1 - s) \cdot \text{normal\_baf}
+
+where the normal contribution is at the heterozygous baseline
+:math:`\text{normal\_baf} = 0.5`. Solving for the tumor BAF:
+
+.. math::
+
+    \text{tumor\_baf} = \frac{\text{obs\_baf} - 0.5 \cdot (1 - s)}{s}
+
+Here :math:`n` is the tumor copy number calculated from the segment's log2 ratio
+and the given purity and ploidy (with ``--purity-file``, the tumor ploidy in that
+file), before rounding (see :ref:`call`). In a segment with the same copy number
+in tumor and normal cells, :math:`s` equals the purity.
+
+For example, at 50% purity in a diploid organism, a segment that has lost one
+copy in the tumor has :math:`s = 1/3`, and its observed BAF is 0.667 (or 0.333,
+for the other allele). The tumor BAF is then 1.0, as expected where only one
+allele remains.
 
 Equivalently, the tumor's deviation from 0.5 is the observed deviation
-amplified by :math:`1/p`: when purity is low, small mis-modeled deviations
-in the observed BAF are amplified into large deviations in the rescaled
-output.
+amplified by :math:`1/s`: when purity or copy number is low, small mis-modeled
+deviations in the observed BAF are amplified into large deviations in the
+rescaled output. Where the tumor copy number rounds to 0, the reads come from the
+normal cells, and the BAF is written as a missing value.
+
+Versions of CNVkit before 0.9.15 used the purity as :math:`s` in every segment,
+which is correct only for copy-neutral segments. In other segments, the
+``baf``, ``cn1`` and ``cn2`` values from those versions can be wrong, for example
+showing loss of heterozygosity where both alleles remain.
 
 When the input matches the model assumptions, the rescaled tumor BAF lies in
 [0, 1]. If the rescaled value falls outside that interval, the values are
@@ -227,7 +252,7 @@ Allelic imbalance, including copy-number-neutral loss of heterozygosity
 
 - ``cn1 == cn2``: balanced segment (e.g. ``2/2`` for diploid neutral, ``3/3``
   for a balanced 6-copy gain).
-- ``cn1 != cn2``: allelic imbalance (e.g. ``2/1`` for a single-copy loss).
+- ``cn1 != cn2``: allelic imbalance (e.g. ``2/1`` for a single-copy gain).
 - ``cn2 == 0`` with ``cn > 0``: complete loss of heterozygosity for that
   segment (e.g. ``2/0`` for copy-number-neutral LOH, ``1/0`` for hemizygous
   loss).
@@ -235,7 +260,8 @@ Allelic imbalance, including copy-number-neutral loss of heterozygosity
 The ``nbaf`` column is the number of heterozygous SNPs that the segment's BAF is
 based on. If the segment had no overlapping heterozygous SNPs with a known allele
 frequency, ``nbaf`` is 0 and the ``baf``, ``cn1``, and ``cn2`` columns are written
-as missing values (NaN).
+as missing values (NaN). With ``--purity``, ``baf`` is also missing where the tumor
+has zero copies, whether or not there are SNPs.
 
 
 .. _baf-troubleshooting:
@@ -268,6 +294,9 @@ This means observed BAFs were too far from 0.5 for the rescaling model
 - **Purity estimate is too low.** If the purity passed to ``--purity`` is
   below the actual tumor cell fraction, observed deviations from 0.5 get
   amplified beyond the [0, 1] range during rescaling.
+- **The tumor has undergone whole-genome duplication.** Without a tumor ploidy
+  from ``--purity-file``, its copy numbers are underestimated, and so is its share
+  of the DNA.
 
 Out-of-range values are clamped to [0, 1] on output, but the underlying
 input issue should be investigated.

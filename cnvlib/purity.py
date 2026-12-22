@@ -13,7 +13,7 @@ allele, has the expected minor-allele frequency::
 
 Here ``psi`` is the tumor copy number at log2 = 0. CNVkit centers copy ratios on
 a median, so this is the copy number of the genome's typical state; it is also
-the value that ``call --ploidy`` assigns to log2 = 0.
+the value that ``call --purity-file`` uses for the tumor cells.
 
 Each (purity, ploidy) point of a grid is scored by the log-likelihood of the
 autosomal segments' log2 ratios, and of the SNP read counts when a VCF is given,
