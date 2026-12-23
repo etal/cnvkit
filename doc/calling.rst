@@ -60,9 +60,9 @@ suitable for VCF export:
 - ``--filter sem``: Like ``ci``, but constructs the confidence interval from the
   standard error of the mean (from :ref:`segmetrics` ``--sem``).
 - ``--filter cn``: After copy number calling, merge adjacent segments that have
-  the expected neutral copy number (e.g. 2 for autosomes, 1 for chrX in males).
-  Non-neutral segments are preserved individually even if adjacent segments share
-  the same CN.
+  the expected neutral copy number (e.g. 2 for autosomes, 1 for chrX in males, in a
+  diploid genome), rounded to an integer. Non-neutral segments are preserved
+  individually even if adjacent segments share the same CN.
 - ``--filter ampdel``: Drop all segments that are not amplifications or
   deletions, keeping only extreme events.
 

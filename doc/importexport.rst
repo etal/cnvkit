@@ -113,12 +113,12 @@ for different downstream consumers:
 
 ``ploidy`` (default)
     Emit regions whose integer copy number differs from the given ``--ploidy``
-    (default 2), regardless of sample sex. This is the format expected by
-    FreeBayes's ``--cnv-map``, which assumes any region absent from the BED is
-    at the default ploidy -- so cn=2 regions can be safely omitted and
-    losslessly recovered by the consumer. For a male sample on a diploid
-    reference, this means neutral haploid chrX appears as ``cn=1`` rows (the
-    true integer copy number), and a chrX duplication to two copies is
+    (default 2; rounded to an integer), regardless of sample sex. This is the
+    format expected by FreeBayes's ``--cnv-map``, which assumes any region
+    absent from the BED is at the default ploidy -- so cn=2 regions can be
+    safely omitted and losslessly recovered by the consumer. For a male sample
+    on a diploid reference, this means neutral haploid chrX appears as ``cn=1``
+    rows (the true integer copy number), and a chrX duplication to two copies is
     *omitted* because the consumer correctly reconstructs it as the default
     ploidy. If you want a sex-aware "is this a variant?" view, use
     ``--show variant`` (or export to VCF) instead.

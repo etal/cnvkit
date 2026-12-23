@@ -14,11 +14,12 @@ samples:
 - The :ref:`call` command can be used directly without specifying the
   ``--purity`` and ``--ploidy`` values, as the defaults will be correct for
   mammalian cells. (For non-diploid species, use the correct ``--ploidy``, of
-  course.) The default ``--method threshold`` assigns integer copy number
-  similarly to ``--method clonal``, but with smaller thresholds for calling
-  single-copy changes. The default thresholds allow for mosaicism in CNVs, which
-  have smaller log2 value than a single-copy CNV would indicate. (They're more
-  common than often thought.)
+  course.) In diploid genomes, the default ``--method threshold`` assigns integer
+  copy number similarly to ``--method clonal``, but with smaller thresholds for
+  calling single-copy changes. The default thresholds allow for mosaicism in CNVs,
+  which have smaller log2 value than a single-copy CNV would indicate. (They're
+  more common than often thought.) At other ploidies, both methods assign the
+  nearest integer copy number.
 
 - The ``--filter`` option in :ref:`call` reduces the number of false-positive
   segments returned; ``ci`` is the recommended filter, and the example below

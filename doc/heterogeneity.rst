@@ -80,9 +80,7 @@ The reported ploidy is the copy number of the tumor cells at log2 = 0. Because
 CNVkit centers copy ratios on a median, this is the copy number of the genome's
 typical state rather than the mean copy number over the genome. Pass it to
 :ref:`call` with ``--purity-file``, and not with ``--ploidy``, which is the ploidy
-of the normal cells. Use the ``clonal`` method if the reported ploidy is not 2: the
-default ``threshold`` method assigns copy numbers by fixed log2 cutoffs, and its
-default cutoffs assign 2 copies to log2 = 0 at any ploidy.
+of the normal cells.
 
 Three properties of the estimate deserve attention:
 
@@ -244,9 +242,10 @@ columns ``purity`` and ``ploidy``::
 The :ref:`call` command can also convert the segmented log2 ratio estimates to
 absolute integer copy numbers. If the tumor cell fraction is known confidently,
 use the ``-m clonal`` method to round the log2 ratios to the nearest integer
-copy number. Alternatively, the ``-m threshold`` method to applies hard
-thresholds. Note that rescaling for purity is optional; either way, integer copy
-numbers are emitted unless the ``-m none`` option is used to skip it.
+copy number. Alternatively, the ``-m threshold`` method applies hard thresholds
+(if the ploidy is outside 1.9 to 2.1 and ``-t`` is not given, it also rounds to the
+nearest integer). Note that rescaling for purity is optional; either way, integer
+copy numbers are emitted unless the ``-m none`` option is used to skip it.
 
 ::
 

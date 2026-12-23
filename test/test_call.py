@@ -1027,8 +1027,9 @@ def test_call_same_ploidy_rescaling_formula(purity, ploidy):
     np.testing.assert_array_equal(absolutes, expect)
 
 
+@pytest.mark.parametrize("method", ["threshold", "clonal"])
 @pytest.mark.parametrize("normal_ploidy", [2, 4])
-def test_call_purity_file_is_tumor_ploidy(tmp_path, normal_ploidy):
+def test_call_purity_file_is_tumor_ploidy(tmp_path, normal_ploidy, method):
     """--purity-file sets the ploidy of the tumor, --ploidy of the normal cells."""
     total = np.arange(1, 8)
     log2, _baf = _mixture(total, 0, 0.5, 3.9, normal_ploidy=normal_ploidy)
@@ -1037,11 +1038,158 @@ def test_call_purity_file_is_tumor_ploidy(tmp_path, normal_ploidy):
     out_fname = tmp_path / "sample.call.cns"
     tabio.write(_mixture_segments("chr1", log2), str(cns_fname))
     purity_fname.write_text("purity\tploidy\tscore\n0.5\t3.9\t0\n")
-    argv = ["call", str(cns_fname), "-m", "clonal", "--sample-sex", "female"]
+    argv = ["call", str(cns_fname), "-m", method, "--sample-sex", "female"]
     argv.extend(["--ploidy", str(normal_ploidy), "--purity-file", str(purity_fname)])
     args = commands.parse_args([*argv, "-o", str(out_fname)])
     args.func(args)
     assert cnvlib.read(str(out_fname))["cn"].tolist() == total.tolist()
+
+
+class TestCallDefaultThresholds:
+    """The threshold method without explicit cutoffs, at different ploidies."""
+
+    @pytest.mark.parametrize("ploidy", [1, 1.8, 1.9, 2, 2.1, 2.2, 3, 3.5, 3.9, 4, 12])
+    def test_pure_copies(self, ploidy):
+        """Every copy number of a pure sample is recovered."""
+        total = np.arange(3 * int(ploidy) + 3)
+        with np.errstate(divide="ignore"):
+            log2 = np.log2(total / ploidy)
+        result = call.do_call(_mixture_segments("chr1", log2), ploidy=ploidy)
+        np.testing.assert_array_equal(result["cn"], total)
+
+    @pytest.mark.parametrize("ploidy", [1.9, 2, 2.1])
+    def test_near_diploid_uses_diploid_cutoffs(self, ploidy):
+        """The inner cutoffs allow for normal cells, unlike nearest integers."""
+        segments = _mixture_segments("chr1", [-1.1, -0.25, -0.249, 0.2, 0.201, 0.7])
+        result = call.do_call(segments, ploidy=ploidy)
+        assert result["cn"].tolist() == [0, 1, 2, 2, 3, 3]
+
+    def test_explicit_thresholds_ignore_ploidy(self):
+        """Explicit cutoffs count copies from 0, even if they equal the defaults."""
+        segments = _mixture_segments("chr1", [-1.2, -1, 0, 0.5, 0.75])
+        result = call.do_call(segments, ploidy=4, thresholds=(-1.1, -0.25, 0.2, 0.7))
+        assert result["cn"].tolist() == [0, 1, 2, 3, 7]
+
+    def test_halfway_rounds_down(self):
+        """As with explicit cutoffs, a value at the boundary is not above it."""
+        segments = _mixture_segments("chr1", [np.log2(3.5 / 4), np.log2(4.5 / 4)])
+        assert call.do_call(segments, ploidy=4)["cn"].tolist() == [3, 4]
+
+    @pytest.mark.parametrize("ploidy", [1, 3, 4])
+    def test_nan_log2_is_neutral(self, ploidy):
+        segments = _mixture_segments("chr1", [np.nan, 0])
+        assert call.do_call(segments, ploidy=ploidy)["cn"].tolist() == [ploidy] * 2
+
+    def test_empty(self):
+        assert len(call.do_call(_mixture_segments("chr1", []), ploidy=4)) == 0
+
+
+class TestNeutralCopyNumber:
+    """A copy-neutral segment has the neutral copy number at any ploidy."""
+
+    @pytest.mark.parametrize("method", ["threshold", "clonal"])
+    @pytest.mark.parametrize("ploidy", [2, 3, 3.1, 3.9, 4])
+    @pytest.mark.parametrize("is_sample_female", [True, False])
+    def test_called_filtered_and_exported(self, method, ploidy, is_sample_female):
+        chroms = ["chr1", "chr1", "chrX", "chrX"]
+        log2 = np.array([0.0, 0, 0, 0])
+        if not is_sample_female:
+            chroms += ["chrY", "chrY"]
+            log2 = np.array([0.0, 0, -1, -1, 0, 0])
+        segments = _mixture_segments(chroms, log2)
+        called = call.do_call(
+            segments, None, method, ploidy, is_sample_female=is_sample_female
+        )
+        expect = call.absolute_expect(called, ploidy, None, is_sample_female)
+        assert called["cn"].tolist() == expect.tolist()
+        assert called["cn"].iat[0] == round(ploidy)
+
+        merged = call.do_call(
+            segments,
+            None,
+            method,
+            ploidy,
+            is_sample_female=is_sample_female,
+            filters=["cn"],
+        )
+        assert len(merged) == len(set(chroms))
+
+        for segs in (called, segments):
+            args = (segs, ploidy, False, None, is_sample_female)
+            assert len(export.export_bed(*args, "S", "variant")) == 0
+            assert not list(export.segments2vcf(*args))
+        by_ploidy = export.export_bed(
+            called, ploidy, False, None, is_sample_female, "S", "ploidy"
+        )
+        assert "chr1" not in set(by_ploidy["chromosome"])
+
+    @pytest.mark.parametrize("is_sample_female", [True, False])
+    @pytest.mark.parametrize("is_haploid_x_reference", [True, False])
+    @pytest.mark.parametrize("ploidy", [2, 3, 3.5])
+    def test_purity_keeps_neutral_log2(
+        self, ploidy, is_haploid_x_reference, is_sample_female
+    ):
+        """Rescaling for purity does not move copy-neutral sex chromosomes."""
+        x_log2 = is_haploid_x_reference - (not is_sample_female)
+        log2 = [0, x_log2] if is_sample_female else [0, x_log2, 0]
+        result = call.do_call(
+            _mixture_segments(["chr1", "chrX", "chrY"][: len(log2)], log2),
+            None,
+            "none",
+            ploidy,
+            0.5,
+            is_haploid_x_reference,
+            is_sample_female,
+        )
+        np.testing.assert_allclose(result["log2"], log2, atol=1e-9)
+
+
+@pytest.mark.parametrize("purity", [None, 0.6])
+@pytest.mark.parametrize("ploidy", [2, 4])
+@pytest.mark.parametrize("method", ["threshold", "clonal"])
+def test_call_diploid_parx(method, ploidy, purity):
+    """With --diploid-parx-genome, PAR1 has autosomal copies on X, none on Y."""
+    segments = _mixture_segments(["chr1", "chrX", "chrX", "chrY", "chrY"], np.zeros(5))
+    segments[[1, 3], "start"] = 1_000_000
+    segments[[1, 3], "end"] = 1_001_000
+    for build, expect in [
+        (None, [ploidy] + [ploidy // 2] * 4),
+        ("grch38", [ploidy, ploidy, ploidy // 2, 0, ploidy // 2]),
+    ]:
+        args = (ploidy, True, build, False)
+        result = call.do_call(
+            segments,
+            method=method,
+            ploidy=ploidy,
+            purity=purity,
+            is_haploid_x_reference=True,
+            diploid_parx_genome=build,
+        )
+        assert result["cn"].tolist() == expect
+        assert not list(export.segments2vcf(result, *args))
+        for segs in (result, segments):
+            bed = export.export_bed(segs, *args, "S", "all")
+            assert bed["ncopies"].tolist() == expect
+
+
+@pytest.mark.parametrize("method", ["threshold", "clonal"])
+def test_call_roman_numeral_x_is_autosome(method):
+    """In yeast, chrX is the tenth chromosome, not a sex chromosome."""
+    segments = _mixture_segments(["chrVIII", "chrIX", "chrX", "chrXI"], np.zeros(4))
+    result = call.do_call(segments, None, method, is_haploid_x_reference=True)
+    assert result["cn"].tolist() == [2] * 4
+
+
+@pytest.mark.parametrize("method", ["threshold", "clonal"])
+def test_call_major_allele_has_more_copies(method):
+    """A balanced segment with an odd copy number has cn1 = cn2 + 1."""
+    # Rounding half of the copy number gives fewer than half of 1, 3 and 5 copies
+    copies = np.array([1, 1.2, 2, 2.6, 4, 5])
+    segments = _mixture_segments("chr1", np.log2(copies / 2))
+    result = call.do_call(segments, _snp_per_segment(segments, 0.5), method)
+    assert result["cn"].tolist() == [1, 1, 2, 3, 4, 5]
+    assert result["cn1"].tolist() == [1, 1, 1, 2, 2, 3]
+    assert result["cn2"].tolist() == [0, 0, 1, 1, 2, 2]
 
 
 class LoadHetSnpsTests(unittest.TestCase):

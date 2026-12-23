@@ -1529,7 +1529,7 @@ def _cmd_call(args: argparse.Namespace) -> None:
     # (#341) and the audit log line ("Treating sample X as ...") apply
     # uniformly, not only on the purity-rescaled path. The threshold-method
     # branch of do_call doesn't consume ``is_sample_female`` directly
-    # (chrX reference copies come from ``-y`` alone in ``_reference_copies_pure``),
+    # (reference copies come from ``absolute_reference``, which doesn't use it),
     # so this is output-neutral in the common germline case.
     is_sample_female = verify_sample_sex(
         cnarr,
@@ -1632,10 +1632,10 @@ P_call.add_argument(
     "-t",
     "--thresholds",
     type=csvstring,
-    default="-1.1,-0.25,0.2,0.7",
     help="""Hard thresholds for calling each integer copy number, separated by commas.
             Use the '=' sign on the command line, e.g.: -t=-1,0,1
-            [Default: %(default)s]""",
+            [Default: -1.1,-0.25,0.2,0.7 at ploidy 1.9 to 2.1; at any other ploidy,
+            round to the nearest integer copy number]""",
 )
 P_call.add_argument(
     "--ploidy",
