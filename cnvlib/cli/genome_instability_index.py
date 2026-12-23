@@ -43,7 +43,7 @@ def cna_stats(cnarr, diploid_parx_genome):
     cnarr = cnarr.autosomes(diploid_parx_genome=diploid_parx_genome)
     denom = cnarr.total_range_size()
     if "cn" not in cnarr:
-        cnarr = do_call(cnarr)
+        cnarr = do_call(cnarr, diploid_parx_genome=diploid_parx_genome)
     aneuploid = cnarr[cnarr["cn"] != 2]
     numer = aneuploid.total_range_size()
     frac = numer / denom

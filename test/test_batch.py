@@ -1120,8 +1120,8 @@ class BatchTests(unittest.TestCase):
         # The cn=0 segment for the male sample is derived from a true loss on XAGE1B.
         self.assertEqual(
             male_call__x["cn"].to_list(),
-            [1, 1, 0, 1, 1],
-            "Non-Dpxg male has cn=1 including PAR1/2.",
+            [2, 1, 0, 1, 1],
+            "Non-Dpxg male has cn=2 for PAR1, and cn=1 for PAR2 within a segment.",
         )
         self.assertEqual(
             male_call_dpxg__x["cn"].to_list(),
@@ -1202,7 +1202,11 @@ def run_sample(target_fname, antitarget_fname, ref_probes, diploid_parx_genome):
     cns = commands.do_segmentation(
         cnr, method="cbs", diploid_parx_genome=diploid_parx_genome, threshold=0.001
     )
-    cll = commands.do_call(cns, diploid_parx_genome=diploid_parx_genome)
+    cll = commands.do_call(
+        cns,
+        diploid_parx_genome=diploid_parx_genome,
+        is_sample_female=os.path.basename(target_fname).startswith("female"),
+    )
     return (cnr, cns, cll)
 
 

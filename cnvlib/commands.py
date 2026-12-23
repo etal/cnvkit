@@ -1527,10 +1527,8 @@ def _cmd_call(args: argparse.Namespace) -> None:
     )
     # Resolve per-sample sex unconditionally so the VCF het-density confirmer
     # (#341) and the audit log line ("Treating sample X as ...") apply
-    # uniformly, not only on the purity-rescaled path. The threshold-method
-    # branch of do_call doesn't consume ``is_sample_female`` directly
-    # (reference copies come from ``absolute_reference``, which doesn't use it),
-    # so this is output-neutral in the common germline case.
+    # uniformly, not only on the purity-rescaled path. The threshold method
+    # needs it, too, to call chrX in a male with a diploid X reference.
     is_sample_female = verify_sample_sex(
         cnarr,
         args.sample_sex,
@@ -1634,6 +1632,8 @@ P_call.add_argument(
     type=csvstring,
     help="""Hard thresholds for calling each integer copy number, separated by commas.
             Use the '=' sign on the command line, e.g.: -t=-1,0,1
+            On chromosome X in a male sample with a diploid X reference, they are
+            compared with the log2 ratio plus 1.
             [Default: -1.1,-0.25,0.2,0.7 at ploidy 1.9 to 2.1; at any other ploidy,
             round to the nearest integer copy number]""",
 )

@@ -78,11 +78,13 @@ Diploid X (default)             0              −1
 Haploid X (``-y``)              +1             0
 ============================== ============== ==============
 
-The :ref:`call` ``-m threshold`` method takes the reference type into account, but
-not the sample sex, unless the log2 ratios are rescaled for ``--purity``. With the
-default thresholds and a haploid X reference, it calls log2 ratios on chromosome X
-above 0.7 and up to 1.32 as ``cn=2``, so a normal diploid chrX in a female sample is
-called as ``cn=2`` with either reference type.
+The :ref:`call` ``-m threshold`` method takes both into account. With the default
+thresholds and a haploid X reference, it calls log2 ratios on chromosome X above 0.7
+and up to 1.32 as ``cn=2``, so a normal diploid chrX in a female sample is called as
+``cn=2`` with either reference type. In a male sample, log2 ratios above -1.25 and
+up to -0.3 with a diploid X reference, or above -0.25 and up to 0.7 with a haploid X
+reference, are called as ``cn=1``. If the sample sex was not inferred correctly,
+specify it with ``-x``.
 
 For surfacing chrX/chrY variants in exports, the sex-aware view lives in VCF
 and in BED via ``export bed --show variant``; both filter against the
@@ -222,12 +224,12 @@ CNVkit runs a one-sided binomial test of the observed chrX het count
 against a permissive haploid-X null (5% error-rate ceiling) at
 α = 0.001. If the haploid-X null is rejected and coverage had
 inferred male, the sample is upgraded to female so chrX expected
-ploidy is diploid in downstream calls (purity-rescaled copy number,
-diagram chrX shift, etc.). The override is logged at WARNING level
-with the het/total counts and the p-value, and is suppressed when the
-user supplies ``--sample-sex`` explicitly. The test requires at least
-10 chrX SNPs in the VCF; smaller panels skip the test silently
-(non-evidence in either direction).
+ploidy is diploid in downstream calls (copy number from thresholds or
+rescaled for purity, diagram chrX shift, etc.). The override is logged
+at WARNING level with the het/total counts and the p-value, and is
+suppressed when the user supplies ``--sample-sex`` explicitly. The
+test requires at least 10 chrX SNPs in the VCF; smaller panels skip
+the test silently (non-evidence in either direction).
 
 This is a one-way upgrade toward female (the safe direction in the
 "no positive male evidence" sense of the AND-gate above); a no-het

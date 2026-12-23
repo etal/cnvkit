@@ -1326,16 +1326,28 @@ pure sample and rounded up, so in a diploid genome, a log2 ratio just above 0.7 
 called as 4 copies.
 
 These copy numbers are for chromosomes that have the full ``--ploidy`` in the
-reference. On chromosome Y, and on chromosome X with a haploid X reference
-(``-y``), the reference has half as many copies. With the default thresholds, log2
-ratios up to -0.25 are called as 0 copies there, and those up to 0.7 as 1 copy.
-Above the last threshold, the copy number is rounded to the nearest integer, not
-up: 2 copies are expected at a log2 ratio of 1, and are called up to 1.32. This
-includes the two copies of X in a female sample. A gain of chromosome X in a female
-sample with many normal cells can therefore be missed with ``-y``; rescaling for
-``--purity`` avoids this. Versions of CNVkit before 0.9.15 rounded up here, too, and
-so called a neutral X in a female sample as 3 copies if its log2 ratio was slightly
-above 1.
+reference, except chromosome X in a male sample, which is described below. On
+chromosome Y, and on chromosome X with a haploid X reference (``-y``), the reference
+has half as many copies. With the default thresholds, log2 ratios up to -0.25 are
+called as 0 copies there, and those up to 0.7 as 1 copy. Above the last threshold,
+the copy number is rounded to the nearest integer, not up: 2 copies are expected at
+a log2 ratio of 1, and are called up to 1.32. This includes the two copies of X in a
+female sample. A gain of chromosome X in a female sample with many normal cells can
+therefore be missed with ``-y``; rescaling for ``--purity`` avoids this. Versions of
+CNVkit before 0.9.15 rounded up here, too, and so called a neutral X in a female
+sample as 3 copies if its log2 ratio was slightly above 1.
+
+Chromosome X in a male sample is called in the same way with either reference type.
+With a diploid X reference, 1 is added to its log2 ratios before the thresholds are
+applied, also those given with ``-t``, because its single copy is expected at a log2
+ratio of -1. With the default thresholds, original log2 ratios up to -1.25 are thus
+called as 0 copies, those up to -0.3 as 1 copy, and those up to 0.32 as 2 copies.
+The "log2" column does not change. PAR1 and PAR2 are called like autosomes instead
+if ``--diploid-parx-genome`` is given. The sample sex can be given with
+``-x``/``--sample-sex`` if CNVkit does not infer it correctly. With a diploid X
+reference, versions of CNVkit before 0.9.15 did not consider the sample sex here,
+and so called a neutral X in a male sample as 0 copies if its log2 ratio was -1.1 or
+below.
 
 For homogeneous samples of known ploidy, you can calculate cutoffs from scratch
 by log-transforming the integer copy number values of interest, plus .5 (for

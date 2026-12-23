@@ -89,7 +89,9 @@ def do_call(
         Affects X chromosome copy number interpretation.
         Default: False
     is_sample_female : bool, optional
-        Whether the test sample is female. Used with purity rescaling.
+        Whether the test sample is female. Used by the 'threshold' method if the
+        reference has a diploid X chromosome, by purity rescaling, and by the 'cn'
+        filter.
         Default: False
     diploid_parx_genome : str, optional
         Reference genome name for pseudo-autosomal region handling
@@ -113,7 +115,8 @@ def do_call(
         Default: None. If the ploidy (`tumor_ploidy`, if given) is 1.9 to 2.1, this
         is the same as (-1.1, -0.25, 0.2, 0.7), for copy numbers [0, 1, 2, 3, 4+].
         At any other ploidy, each segment is assigned the nearest integer copy
-        number.
+        number. On chromosome X in a male sample with a diploid X reference, the
+        thresholds are compared with the log2 ratio plus 1.
     tumor_ploidy : float, optional
         Copy number of the tumor cells' autosomes at log2 = 0, if it was
         estimated together with `purity`, as by `do_purity`. The normal cells
@@ -273,6 +276,7 @@ def do_call(
                 thresholds,
                 is_haploid_x_reference,
                 diploid_parx_genome,
+                is_sample_female,
             )
 
     if method != "none":
@@ -352,6 +356,7 @@ def absolute_threshold(
     thresholds: tuple[float, ...] | ndarray,
     is_haploid_x_reference: bool,
     diploid_parx_genome: str | None,
+    is_sample_female: bool,
 ) -> ndarray:
     """Call integer copy number using hard thresholds for each level.
 
@@ -366,6 +371,10 @@ def absolute_threshold(
     is rounded to the nearest integer instead of up, so that noise around the log2
     ratio of 1 expected for 2 copies of X is not called as a gain. It is never less
     than the value just below the last threshold.
+
+    X in a male sample is always called as with a haploid X reference. With a diploid
+    X reference, 1 is therefore added to its log2 ratios first, so that its neutral
+    copy number is expected at 0 instead of -1, which is close to the first threshold.
 
     `DIPLOID_THRESHOLDS` follow this heuristic for calling CNAs in a tumor sample:
     assume a diploid tumor at 50% tumor cell clonality (including normal cell
@@ -388,12 +397,14 @@ def absolute_threshold(
 
     """
     absolutes = np.zeros(len(cnarr), dtype=np.float64)
+    log2_values = cnarr["log2"].to_numpy()
+    if not (is_sample_female or is_haploid_x_reference):
+        is_haploid_x_reference = True
+        log2_values = log2_values + cnarr.chr_x_filter(diploid_parx_genome).to_numpy()
     references = absolute_reference(
         cnarr, ploidy, diploid_parx_genome, is_haploid_x_reference
     )
-    for idx, (log2, ref_copies) in enumerate(
-        zip(cnarr["log2"], references, strict=True)
-    ):
+    for idx, (log2, ref_copies) in enumerate(zip(log2_values, references, strict=True)):
         if np.isnan(log2):
             # A NaN log2 (malformed input) is replaced with the neutral
             # reference copy number, consistent with absolute_pure and
