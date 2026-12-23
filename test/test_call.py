@@ -1070,6 +1070,45 @@ class TestCallDefaultThresholds:
         result = call.do_call(segments, ploidy=4, thresholds=(-1.1, -0.25, 0.2, 0.7))
         assert result["cn"].tolist() == [0, 1, 2, 3, 7]
 
+    @pytest.mark.parametrize("ploidy", [1.9, 2, 2.1])
+    @pytest.mark.parametrize("chrom", ["chrX", "chrY"])
+    def test_haploid_reference_rounds_to_nearest(self, chrom, ploidy):
+        """Noise around 2 copies, neutral for a female's chrX, is not a gain."""
+        log2 = [0, 0.7, 0.71, 0.9, 1, 1.1, 1.2, np.log2(3), 2]
+        segments = _mixture_segments(["chr1"] + [chrom] * len(log2), [0, *log2])
+        result = call.do_call(segments, ploidy=ploidy, is_haploid_x_reference=True)
+        assert result["cn"].tolist() == [2, 1, 1, 2, 2, 2, 2, 2, 3, 4]
+
+    def test_autosomes_round_up_above_last_threshold(self):
+        """Passing the last cutoff is an amplification to at least 4 copies."""
+        segments = _mixture_segments("chr1", [0.7, 0.71, 1, 1.01, 1.33])
+        result = call.do_call(segments, is_haploid_x_reference=True)
+        assert result["cn"].tolist() == [3, 4, 4, 5, 6]
+
+    @pytest.mark.parametrize("n_thresholds", [4, 5, 6])
+    @pytest.mark.parametrize("purity", [0.2, 0.3])
+    def test_haploid_reference_low_explicit_thresholds(self, purity, n_thresholds):
+        """Copy number never falls as log2 rises, and is 2 at a log2 ratio of 1."""
+        copies = np.arange(n_thresholds) + 0.5
+        thresholds = np.log2((1 - purity) + purity * copies / 2)
+        log2 = np.linspace(-3, 3, 601)
+        segments = _mixture_segments(["chr1"] + ["chrX"] * len(log2), [0, *log2])
+        result = call.do_call(
+            segments, thresholds=tuple(thresholds), is_haploid_x_reference=True
+        )
+        cn = result["cn"][1:]
+        assert cn.is_monotonic_increasing
+        assert cn[np.isclose(result["log2"][1:], 1)].tolist() == [2]
+
+    @pytest.mark.parametrize("ploidy", [1.9, 2, 2.1])
+    def test_haploid_reference_halves_threshold_index(self, ploidy):
+        """Between cutoffs for 5 and 6 copies, chrY has exactly half of 6 copies."""
+        # On autosomes, a log2 ratio of 0.1 is called as 6 copies here, and 0 as 5
+        segments = _mixture_segments(["chr1", "chrY"], [0, 0.1])
+        thresholds = (-2, -1.5, -1, -0.5, -0.2, 0, 0.2)
+        result = call.do_call(segments, ploidy=ploidy, thresholds=thresholds)
+        assert result["cn"].tolist() == [5, 3]
+
     def test_halfway_rounds_down(self):
         """As with explicit cutoffs, a value at the boundary is not above it."""
         segments = _mixture_segments("chr1", [np.log2(3.5 / 4), np.log2(4.5 / 4)])
