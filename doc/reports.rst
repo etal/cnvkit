@@ -92,6 +92,15 @@ With segments (``-s``):
 - *depth*, *weight*, *probes*, *low_probes*: As above.
 - *segment_weight*: The sum of the weights of the bins supporting the segment.
 - *segment_probes*: The number of probes supporting the segment.
+- Any other columns of the .cns file, such as *cn* or *ci_lo*, are copied from
+  the segment under the same name. If the same statistic is requested for the
+  genes, e.g. with ``--ci``, then *ci_lo* and *ci_hi* are the gene's own values,
+  and the segment's are given as *segment_ci_lo* and *segment_ci_hi*. The
+  intervals calculated by :ref:`batch` are 50% confidence intervals, while the
+  default of ``genemetrics --ci`` is 95%.
+
+Versions 0.9.13 and 0.9.14 of CNVkit wrote the segment's value in place of the
+gene's if a requested statistic was already a column of the .cns file.
 
 Versions of CNVkit before 0.9.15 wrote no *low_probes* column, so every column
 after *probes* was one position to the left, and ``--drop-low-coverage`` did
