@@ -29,7 +29,9 @@ def do_bintest(
     relative to the enclosing segment's mean, otherwise it is relative to 0.
 
     Bin p-values are corrected for multiple hypothesis testing by the
-    Benjamini-Hochberg method.
+    Benjamini-Hochberg method. Bins whose weight, log2 value or segment mean is
+    missing, or whose weight is above 1, have no p-value. They are skipped with a
+    warning.
 
     Parameters
     ----------
@@ -92,7 +94,17 @@ def do_bintest(
             # NB: bins no longer match the original input
             cnarr = cnarr[~antitarget_idx]
 
+    if not len(cnarr):
+        return cnarr.add_columns(p_bintest=np.array([], dtype=float))
+
     cnarr["p_bintest"] = z_prob(cnarr)
+    n_undefined = cnarr["p_bintest"].isna().sum()
+    if n_undefined:
+        logging.warning(
+            "Skipped %d of %d bins without a valid weight, log2 value or segment mean",
+            n_undefined,
+            len(cnarr),
+        )
     is_sig = cnarr["p_bintest"] < alpha
     logging.info(
         f"Significant hits in {is_sig.sum()}/{len(is_sig)} bins ({100 * is_sig.sum() / len(is_sig):.3g}%)"
@@ -108,9 +120,12 @@ def do_bintest(
 def z_prob(cnarr: CopyNumArray) -> ndarray:
     """Calculate z-test p-value at each bin."""
     # Bin weights ~ 1-variance; bin log2 values already centered at 0.0
-    sd = np.sqrt(1 - cnarr["weight"])
+    with np.errstate(invalid="ignore"):  # NaN if the weight is above 1
+        sd = np.sqrt(1 - cnarr["weight"])
     # Convert to Z-scores
     z = cnarr["log2"] / sd
+    # A bin at its expected value is not significant, even if the SD is 0 (0/0)
+    z[(cnarr["log2"] == 0) & (sd == 0)] = 0.0
     # Two-sided survival function (1-CDF) probability
     p = 2.0 * norm.cdf(-np.abs(z))
     # Similar to the above -- which is better?
@@ -124,13 +139,19 @@ def z_prob(cnarr: CopyNumArray) -> ndarray:
 
 
 def p_adjust_bh(p: ndarray) -> ndarray:
-    """Benjamini-Hochberg p-value correction for multiple hypothesis testing."""
-    p = np.asarray(p, dtype=float)
+    """Benjamini-Hochberg p-value correction for multiple hypothesis testing.
+
+    Undefined (NaN) p-values stay NaN and do not count as tests.
+    """
+    adjusted = np.array(p, dtype=float)
+    is_defined = ~np.isnan(adjusted)
+    p = adjusted[is_defined]
     by_descend = p.argsort()[::-1]
     by_orig = by_descend.argsort()
     steps = float(len(p)) / np.arange(len(p), 0, -1)
     q = np.minimum(1, np.minimum.accumulate(steps * p[by_descend]))
-    return q[by_orig]  # type: ignore[no-any-return]
+    adjusted[is_defined] = q[by_orig]
+    return adjusted
 
 
 def spike_into_segments(cnarr, segments, is_sig):
