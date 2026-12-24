@@ -367,6 +367,39 @@ class AnalysisTests(unittest.TestCase):
             ],
         )
 
+    def test_genemetrics_shifts_segment_statistics_on_chrx(self):
+        """A segment's interval on chrX is adjusted for sex like its log2 value."""
+        bins = pd.DataFrame(
+            {
+                "chromosome": ["chr1"] * 3 + ["chrX"] * 3,
+                "start": [0, 1000, 2000] * 2,
+                "end": [500, 1500, 2500] * 2,
+                "gene": ["AUTO"] * 3 + ["SEX"] * 3,
+                "log2": 0.5,
+            }
+        )
+        segments = bins.iloc[[0, 3]].assign(
+            end=2500, ci_lo=0.25, ci_hi=0.75, p_ttest=0.01, stdev=0.125
+        )
+        for is_haploid_x_reference, is_sample_female, shift in (
+            (False, False, 1.0),
+            (True, True, -1.0),
+            (False, True, 0.0),
+            (True, False, 0.0),
+        ):
+            with self.subTest(shift=shift, is_sample_female=is_sample_female):
+                table = commands.do_genemetrics(
+                    cnary.CopyNumArray(bins),
+                    cnary.CopyNumArray(segments),
+                    is_haploid_x_reference=is_haploid_x_reference,
+                    is_sample_female=is_sample_female,
+                )
+                self.assertEqual(list(table["gene"]), ["AUTO", "SEX"])
+                for name, value in (("log2", 0.5), ("ci_lo", 0.25), ("ci_hi", 0.75)):
+                    self.assertEqual(list(table[name]), [value, value + shift])
+                for name, value in (("p_ttest", 0.01), ("stdev", 0.125)):
+                    self.assertEqual(list(table[name]), [value, value])
+
     @pytest.mark.slow
     def test_genemetrics_with_stats(self):
         """The 'genemetrics' command with statistics options."""

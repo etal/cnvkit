@@ -102,6 +102,11 @@ With segments (``-s``):
 Versions 0.9.13 and 0.9.14 of CNVkit wrote the segment's value in place of the
 gene's if a requested statistic was already a column of the .cns file.
 
+On chromosome X, *log2* is adjusted by 1 if the sample's sex does not match the
+ploidy of X in the reference. The averages and intervals copied from the .cns
+file are adjusted in the same way, but a *p_ttest* column is not. Versions of
+CNVkit before 0.9.15 adjusted only *log2*.
+
 Versions of CNVkit before 0.9.15 wrote no *low_probes* column, so every column
 after *probes* was one position to the left, and ``--drop-low-coverage`` did
 not apply to the statistics requested with ``--mean``, ``--ci`` and the other
