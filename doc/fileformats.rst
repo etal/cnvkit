@@ -309,9 +309,9 @@ may also be missing, for example from the output of :ref:`import-seg`, and is no
 added when such segments are merged.
 
 The **gene** column concatenates the gene names of all the bins that the segment
-covers. The **weight** column sums the bin-level weights, and the **depth** and
-**log2** is the weighted mean of the input bin-level values corresponding to
-the segment.
+covers. The **weight** column sums the bin-level weights, or counts these bins
+if they have no weights, and the **depth** and **log2** columns are the weighted
+means of the input bin-level values corresponding to the segment.
 
 Later stages of the pipeline append further columns. The :ref:`segmetrics`
 command adds one column per requested statistic, e.g. ``ci_lo`` and ``ci_hi``

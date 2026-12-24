@@ -1074,7 +1074,10 @@ the basic CNVkit installation.
 Bin filtering
 `````````````
 
-Bins with a weight of 0 are dropped before segmentation.
+Bins with a weight of 0 are dropped before segmentation. If the input file has
+no "weight" column, all bins are weighted equally, and the "weight" of a segment
+is the number of input bins it covers, including any that are dropped by the
+filters below.
 Additional filters:
 
 - ``--drop-low-coverage`` -- drop bins with a read depth of 0 or very close to
