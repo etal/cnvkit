@@ -5,6 +5,7 @@ import inspect
 import logging
 import unittest
 import warnings
+from unittest import mock
 
 import pytest
 
@@ -693,6 +694,108 @@ class AnalysisTests(unittest.TestCase):
                 "subcommands that offer it, matching the library signatures above "
                 "and the numbers quoted in doc/reports.rst",
             )
+
+    @staticmethod
+    def _unweighted_bins(*sizes):
+        """Bins without weights in adjacent genes of the given sizes, and one
+        segment for each gene.
+        """
+        log2 = np.random.default_rng(0).normal(0.5, 0.2, sum(sizes))
+        starts = np.arange(sum(sizes)) * 1000
+        genes = [f"G{i}" for i in range(len(sizes))]
+        bins = pd.DataFrame(
+            {
+                "chromosome": "chr1",
+                "start": starts,
+                "end": starts + 1000,
+                "gene": np.repeat(genes, sizes),
+                "log2": log2,
+            }
+        )
+        ends = np.cumsum(sizes) * 1000
+        segments = pd.DataFrame(
+            {
+                "chromosome": "chr1",
+                "start": ends - np.array(sizes) * 1000,
+                "end": ends,
+                "gene": genes,
+                "log2": 0.5,
+                "probes": sizes,
+            }
+        )
+        return cnary.CopyNumArray(bins), cnary.CopyNumArray(segments)
+
+    def test_statistics_without_weight(self):
+        """Without weights, bins weigh 1, and unsmoothed intervals are reported."""
+        bins, segments = self._unweighted_bins(1, 2, 5, 10, 11, 30)
+        equal = bins.copy()
+        equal["weight"] = 1.0
+        stats = {
+            "location_stats": ["mean"],
+            "spread_stats": ["stdev"],
+            "interval_stats": ["ci", "pi"],
+        }
+        expect = segmetrics.do_segmetrics(equal, segments, **stats)
+        with self.assertLogs(level="WARNING") as seg_log:
+            by_segment = segmetrics.do_segmetrics(bins, segments, **stats)
+        with self.assertLogs(level="WARNING") as gene_log:
+            by_gene = reports.do_genemetrics(
+                bins, threshold=0, min_probes=1, is_sample_female=True, **stats
+            )
+        pd.testing.assert_frame_equal(by_segment.data, expect.data)
+        cols = ["mean", "ci_lo", "ci_hi", "pi_lo", "pi_hi"]
+        np.testing.assert_array_equal(by_gene[cols], by_segment.data[cols])
+        for log in (seg_log, gene_log):
+            self.assertEqual(sum("too narrow" in msg for msg in log.output), 1)
+
+    def test_no_weight_warning_if_unaffected(self):
+        """No warning unless a confidence interval would have been smoothed."""
+        for sizes, kwargs in (
+            ([5], {"interval_stats": ["pi"]}),
+            ([5], {"location_stats": ["mean"], "spread_stats": ["stdev"]}),
+            ([5], {"interval_stats": ["ci"], "smoothed": 0}),
+            ([1, 11], {"interval_stats": ["ci"]}),
+        ):
+            bins, segments = self._unweighted_bins(*sizes)
+            with (
+                self.subTest(sizes=sizes, **kwargs),
+                self.assertNoLogs(level="WARNING"),
+            ):
+                segmetrics.do_segmetrics(bins, segments, **kwargs)
+                reports.do_genemetrics(
+                    bins, threshold=0, min_probes=1, is_sample_female=True, **kwargs
+                )
+
+    def test_genemetrics_weight_warning_counts_used_bins(self):
+        """The warning depends on the bins used, in the reported genes only."""
+        bins, _segments = self._unweighted_bins(11)
+        bins[0, "log2"] = params.NULL_LOG2_COVERAGE
+        for skip_low, threshold, n_warnings in (
+            (False, 0, 0),
+            (True, 0, 1),
+            (True, 9, 0),  # No genes reported
+        ):
+            with (
+                self.subTest(skip_low=skip_low, threshold=threshold),
+                mock.patch("cnvlib.segmetrics.logging.warning") as warning,
+            ):
+                reports.do_genemetrics(
+                    bins,
+                    threshold=threshold,
+                    min_probes=1,
+                    skip_low=skip_low,
+                    is_sample_female=True,
+                    interval_stats=["ci"],
+                )
+                self.assertEqual(
+                    sum("too narrow" in call.args[0] for call in warning.mock_calls),
+                    n_warnings,
+                )
+
+    def test_bintest_requires_weight(self):
+        """The error names the missing column."""
+        with self.assertRaisesRegex(ValueError, "'weight' column"):
+            bintest.do_bintest(*self._unweighted_bins(5))
 
     def test_segmetrics(self):
         """The 'segmetrics' command, at the smoothing default users get."""

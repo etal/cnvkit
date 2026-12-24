@@ -8,6 +8,7 @@ import warnings
 from typing import TYPE_CHECKING
 
 import numpy as np
+import pandas as pd
 from scipy import stats
 
 from . import descriptives
@@ -58,7 +59,9 @@ def do_segmetrics(
         always use smoothed bootstrap, False to never use it. If int: use smoothed
         bootstrap when segment has <= this many bins. Smoothed bootstrap adds
         Gaussian noise to improve CI accuracy for small segments. BCa correction
-        is applied when smoothing is not used. Default is 10.
+        is applied when smoothing is not used. Default is 10. Bins without a
+        "weight" column have equal weights and no noise estimate, so the
+        confidence intervals of smoothed segments are too narrow.
     skip_low : bool, optional
         Skip bins with low coverage. Default is False.
 
@@ -110,7 +113,12 @@ def do_segmetrics(
                 map(func, deviations), np.float64, len(segarr)
             )
     # Interval calculations
-    weights = cnarr["weight"]
+    if "weight" in cnarr:
+        weights = cnarr["weight"]
+    else:
+        weights = pd.Series(1.0, index=cnarr.data.index)
+        if "ci" in interval_stats:
+            warn_if_unsmoothed(map(len, bins_log2s), smoothed)
     if "ci" in interval_stats:
         segarr["ci_lo"], segarr["ci_hi"] = calc_intervals(
             bins_log2s, weights, stat_funcs["ci"]
@@ -121,6 +129,33 @@ def do_segmetrics(
         )
 
     return segarr
+
+
+def warn_if_unsmoothed(bin_counts: Iterable[int], smoothed: bool | int) -> None:
+    """Warn if bins without weights affect a smoothed bootstrap.
+
+    The noise that smoothing adds to a bin is estimated from the bin's weight,
+    and is 0 for the weight of 1 that stands in for a missing column.
+
+    Parameters
+    ----------
+    bin_counts : iterable of int
+        Number of bins in each segment or gene.
+    smoothed : bool or int
+        As in `confidence_interval_bootstrap`.
+    """
+    if any(k > 1 and _use_smoothing(k, smoothed) for k in bin_counts):
+        logging.warning(
+            "The bins have no 'weight' column, so the confidence intervals of "
+            "small segments or genes are not smoothed and are too narrow"
+        )
+
+
+def _use_smoothing(k: int, smoothed: bool | int) -> bool:
+    """Whether to use the smoothed bootstrap for `k` bins."""
+    # `bool` is a subclass of `int`, so the isinstance test cannot be folded into
+    # the comparison: `smoothed=True` means "always smooth", not "threshold 1".
+    return smoothed if isinstance(smoothed, bool) else k <= smoothed
 
 
 def make_ci_func(alpha: float, bootstraps: int, smoothed: bool | int) -> Callable:
@@ -218,10 +253,7 @@ def confidence_interval_bootstrap(
     if k < 2:
         return np.repeat(values[0], 2)
 
-    # `bool` is a subclass of `int`, so the isinstance test cannot be folded into
-    # the comparison: `smoothed=True` means "always smooth", not "threshold 1".
-    use_smoothing = smoothed if isinstance(smoothed, bool) else k <= smoothed
-
+    use_smoothing = _use_smoothing(k, smoothed)
     rng = _rng_from_values(values, weights)
     rand_indices = rng.integers(0, k, size=(bootstraps, k))
     samples: Iterable[tuple[ndarray, ndarray]] = (

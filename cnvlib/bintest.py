@@ -47,7 +47,17 @@ def do_bintest(
     -------
     CopyNumArray
         Bins where the probability is less than `alpha`.
+
+    Raises
+    ------
+    ValueError
+        If the bins have no "weight" column.
     """
+    if "weight" not in cnarr:
+        raise ValueError(
+            "bintest requires bins with a 'weight' column, such as the .cnr output "
+            "of the 'fix' command, to estimate the variance of each bin"
+        )
     cnarr = cnarr.copy()
     # Subtract segment means, if given, to report only the CNA bins that
     # weren't already detected (including exon-size CNAs within a
