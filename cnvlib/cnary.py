@@ -344,13 +344,15 @@ class CopyNumArray(GenomicArray):
                 logging.info("Shifting log2 values by %f", shift)
             self.shift_log2(shift)
 
-    def shift_log2(self, shift: float) -> None:
+    def shift_log2(self, shift: float, rows: Series | None = None) -> None:
         """Add a constant to the log2 values and their statistics (in-place).
 
         The averages and intervals added by `segmetrics` move with log2.
         Measures of spread do not depend on the shift. The p-value of
         `segmetrics --t-test` does, but cannot be corrected without the bins,
         and is left as it is.
+
+        If given, `rows` is a boolean mask of the rows to shift.
         """
         log2_scale = (
             "log2",
@@ -364,7 +366,10 @@ class CopyNumArray(GenomicArray):
         )
         for colname in log2_scale:
             if colname in self:
-                self.data[colname] += shift
+                if rows is None:
+                    self.data[colname] += shift
+                else:
+                    self.data.loc[rows, colname] += shift
 
     def low_coverage_mask(self) -> Series:
         """Flag bins with extremely low log2 coverage or copy ratio values.
@@ -421,6 +426,8 @@ class CopyNumArray(GenomicArray):
         I.e. add 1 to chrX log2 ratios for a male sample vs. female reference,
         or subtract 1 for a female sample vs. male reference, so that chrX log2
         values are comparable across samples with different chromosomal sex.
+        Statistics on the log2 scale are shifted by the same amount; see
+        `shift_log2`.
         """
         outprobes = self.copy()
         if is_xx is None:
@@ -434,11 +441,11 @@ class CopyNumArray(GenomicArray):
             )
         if is_xx and is_haploid_x_reference:
             # Female: divide X coverages by 2 (in log2: subtract 1)
-            outprobes[outprobes.chromosome == self.chr_x_label, "log2"] -= 1.0
+            outprobes.shift_log2(-1.0, outprobes.chr_x_filter())
             # Male: no change
         elif not is_xx and not is_haploid_x_reference:
             # Male: multiply X coverages by 2 (in log2: add 1)
-            outprobes[outprobes.chromosome == self.chr_x_label, "log2"] += 1.0
+            outprobes.shift_log2(1.0, outprobes.chr_x_filter())
             # Female: no change
         return outprobes
 
