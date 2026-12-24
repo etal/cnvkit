@@ -52,6 +52,7 @@ from cnvlib import (
     smoothing,
     vary,
 )
+from cnvlib.cli import genome_instability_index
 from skgenome import GenomicArray as GA
 from skgenome import tabio
 
@@ -1108,6 +1109,41 @@ class TestCallDefaultThresholds:
         thresholds = (-2, -1.5, -1, -0.5, -0.2, 0, 0.2)
         result = call.do_call(segments, ploidy=ploidy, thresholds=thresholds)
         assert result["cn"].tolist() == [5, 3]
+
+    def test_male_chrx_noise_is_not_deletion(self):
+        """A male's neutral chrX, at a log2 ratio of -1, is not near a cutoff."""
+        log2 = [-1.3, -1.25, -1.2, -1.1, -1, -0.31, -0.3, 0, 0.3, np.log2(1.5)]
+        segments = _mixture_segments(["chr1"] + ["chrX"] * len(log2), [0, *log2])
+        male = call.do_call(segments, is_sample_female=False)
+        assert male["cn"].tolist() == [2, 0, 0, 1, 1, 1, 1, 1, 2, 2, 3]
+        female = call.do_call(segments, is_sample_female=True)
+        assert female["cn"].tolist() == [2, 0, 0, 0, 0, 1, 1, 1, 2, 3, 3]
+
+    @pytest.mark.parametrize("thresholds", [None, (-1.1, -0.4, 0.3, 0.7), (-0.5, 0.4)])
+    @pytest.mark.parametrize("ploidy", [1.9, 2, 2.1])
+    def test_male_chrx_same_with_either_reference(self, ploidy, thresholds):
+        """A haploid X reference raises the log2 ratios of X by 1, nothing else."""
+        log2 = np.append(np.arange(-256, 257) / 64, np.nan)
+        chroms = np.repeat(["chr1", "chrX", "chrY"], len(log2))
+        segments = _mixture_segments(chroms, np.tile(log2, 3))
+        diploid = call.do_call(segments, ploidy=ploidy, thresholds=thresholds)
+        segments[segments.chromosome == "chrX", "log2"] += 1
+        haploid = call.do_call(
+            segments, ploidy=ploidy, thresholds=thresholds, is_haploid_x_reference=True
+        )
+        assert diploid["cn"].tolist() == haploid["cn"].tolist()
+        np.testing.assert_array_equal(diploid["log2"], np.tile(log2, 3))
+
+    def test_male_pseudoautosomal_chrx_is_diploid(self):
+        """PAR1 on a male's X is called like an autosome, given the genome."""
+        segments = _mixture_segments(["chr1", "chrX", "chrX"], [0.25] * 3)
+        segments[1, "start"] = 1_000_000
+        segments[1, "end"] = 1_001_000
+        result = call.do_call(segments, diploid_parx_genome="grch38")
+        assert result["cn"].tolist() == [3, 3, 2]
+        # The script counts PAR1 among the autosomes, and calls copy numbers itself
+        stats = genome_instability_index.cna_stats(segments, "grch38")
+        assert stats == (1.0, 2)
 
     def test_halfway_rounds_down(self):
         """As with explicit cutoffs, a value at the boundary is not above it."""
