@@ -289,6 +289,9 @@ class CopyNumArray(GenomicArray):
     ) -> None:
         """Re-center log2 values to the autosomes' average (in-place).
 
+        Statistics on the log2 scale are shifted by the same constant; see
+        `shift_log2`.
+
         Parameters
         ----------
         estimator : str or callable
@@ -339,7 +342,29 @@ class CopyNumArray(GenomicArray):
             shift = -estimator(values)
             if verbose:
                 logging.info("Shifting log2 values by %f", shift)
-            self.data["log2"] += shift
+            self.shift_log2(shift)
+
+    def shift_log2(self, shift: float) -> None:
+        """Add a constant to the log2 values and their statistics (in-place).
+
+        The averages and intervals added by `segmetrics` move with log2.
+        Measures of spread do not depend on the shift. The p-value of
+        `segmetrics --t-test` does, but cannot be corrected without the bins,
+        and is left as it is.
+        """
+        log2_scale = (
+            "log2",
+            "mean",
+            "median",
+            "mode",
+            "ci_lo",
+            "ci_hi",
+            "pi_lo",
+            "pi_hi",
+        )
+        for colname in log2_scale:
+            if colname in self:
+                self.data[colname] += shift
 
     def low_coverage_mask(self) -> Series:
         """Flag bins with extremely low log2 coverage or copy ratio values.

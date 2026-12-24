@@ -1046,6 +1046,28 @@ def test_call_purity_file_is_tumor_ploidy(tmp_path, normal_ploidy, method):
     assert cnvlib.read(str(out_fname))["cn"].tolist() == total.tolist()
 
 
+@pytest.mark.parametrize("option", [["--center", "median"], ["--center-at", "0.5"]])
+def test_call_centers_intervals_before_filtering(tmp_path, option):
+    """The 'ci' filter and the output use intervals shifted together with log2.
+
+    Before centering, the first two segments are gains and the last is neutral;
+    after it, the first two are neutral and the last is a loss.
+    """
+    segments = _mixture_segments("chr1", [0.5, 0.52, 0.0])
+    segments["ci_lo"] = segments["log2"] - 0.1
+    segments["ci_hi"] = segments["log2"] + 0.1
+    cns_fname = tmp_path / "sample.cns"
+    out_fname = tmp_path / "sample.call.cns"
+    tabio.write(segments, str(cns_fname))
+    argv = ["call", str(cns_fname), *option, "--filter", "ci", "-x", "female"]
+    args = commands.parse_args([*argv, "-o", str(out_fname)])
+    args.func(args)
+    result = cnvlib.read(str(out_fname))
+    np.testing.assert_allclose(result["log2"], [0.01, -0.5], atol=1e-6)
+    np.testing.assert_allclose(result["ci_lo"], [-0.09, -0.6], atol=1e-6)
+    np.testing.assert_allclose(result["ci_hi"], [0.11, -0.4], atol=1e-6)
+
+
 class TestCallDefaultThresholds:
     """The threshold method without explicit cutoffs, at different ploidies."""
 

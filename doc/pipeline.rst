@@ -129,7 +129,8 @@ values on the autosomes -- is subtracted from every segment, so the whole profil
 shifts by the same amount. The shift is small in an already well-centered sample,
 but it is rarely exactly zero, and because the integer calls are derived from the
 shifted values, a segment lying near a cutoff can be called differently than its
-``Sample.cns`` log2 value would suggest.
+``Sample.cns`` log2 value would suggest. The confidence interval in ``ci_lo`` and
+``ci_hi`` is shifted by the same constant.
 
 ``batch`` calls copy number with the default method and cutoffs described
 under :ref:`call`, and exposes none of the options that would change them:
@@ -1236,6 +1237,18 @@ expected log2 value of 0.0. To address such cases, alternative centering
 approaches can be specified with the ``--center`` option::
 
     cnvkit.py call -m none Sample.cns --center mode
+
+The ``--center-at`` option subtracts a given value instead. With either option,
+the averages and intervals added by :ref:`segmetrics` (``mean``, ``median``,
+``mode``, ``ci_lo``, ``ci_hi``, ``pi_lo``, ``pi_hi``) are shifted together with
+log2, before any ``--filter`` is applied. A ``p_ttest`` column is not
+recalculated, and still refers to the log2 values before the shift.
+
+Versions of CNVkit before 0.9.15 shifted only the log2 column, both in ``call``
+and in the ``Sample.call.cns`` file of :ref:`batch`, so the intervals did not
+correspond to the log2 values. In ``call``, ``--filter ci`` therefore tested the
+intervals from before the shift. The ``ci`` filter of ``batch`` is applied before
+the log2 values are re-centered, in all versions.
 
 
 Calling methods

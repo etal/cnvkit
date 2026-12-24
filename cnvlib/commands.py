@@ -1509,7 +1509,7 @@ def _cmd_call(args: argparse.Namespace) -> None:
     cnarr = read_cna(args.filename)
     if args.center_at:
         logging.info("Shifting log2 ratios by %f", -args.center_at)
-        cnarr["log2"] -= args.center_at
+        cnarr.shift_log2(-args.center_at)
     elif args.center:
         cnarr.center_all(
             args.center,

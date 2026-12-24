@@ -629,7 +629,6 @@ def batch_run_sample(
     )
 
     logging.info("Post-processing %s.cns ...", sample_pfx)
-    # TODO/ENH take centering shift & apply to .cnr for use in segmetrics
     seg_metrics = segmetrics.do_segmetrics(
         cnarr,
         segments,  # type: ignore[arg-type]

@@ -326,4 +326,5 @@ segment were in truth copy-number-neutral, so a small value indicates a segment
 whose bins are consistently shifted away from zero. The test is undefined for a
 segment covering only one bin, and the field is left empty there. The
 ``.call.cns`` file written by :ref:`batch` carries this column; the ``.cns``
-files written by :ref:`segment` and by ``batch`` do not.
+files written by :ref:`segment` and by ``batch`` do not. In that ``.call.cns``
+file, the test refers to the log2 ratios before they are re-centered.
