@@ -157,6 +157,27 @@ class SegmentationTests(unittest.TestCase):
         self.assertGreater(len(segments), n_chroms2)
         self.assertTrue((segments.start < segments.end).all())
 
+    def test_segment_without_weight(self):
+        """Bins without a weight column are segmented as equally weighted bins."""
+        equal = cnvlib.read("formats/amplicon.cnr")
+        equal["weight"] = 1.0
+        bins = equal.as_dataframe(equal.data.drop(columns="weight"))
+        varr = tabio.read("formats/na12878_na12882_mix.vcf", "vcf")
+        for method, kwargs in (
+            ("haar", {}),
+            ("haar", {"variants": varr}),
+            ("none", {"skip_low": True, "min_weight": 0.5}),
+        ):
+            with self.subTest(method=method, options=sorted(kwargs)):
+                result = segmentation.do_segmentation(bins, method, **kwargs)
+                expect = segmentation.do_segmentation(equal, method, **kwargs)
+                self.assertGreater(len(result), 0)
+                pd.testing.assert_frame_equal(result.data, expect.data)
+        # The HMM smooths log2 ratios differently if there are weights
+        result = segmentation.do_segmentation(bins, "hmm")
+        self.assertGreater(len(result), 0)
+        self.assertEqual(result["weight"].tolist(), result["probes"].tolist())
+
     @pytest.mark.slow
     def test_segment_parallel(self):
         """The 'segment' command, in parallel."""

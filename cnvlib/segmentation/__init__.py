@@ -83,7 +83,8 @@ def do_segmentation(
         Skip bins with log2 ratios more than this many standard deviations
         from the chromosome arm mean. Default is 10.
     min_weight : int, optional
-        Minimum weight threshold for including bins. Default is 0.
+        Minimum weight threshold for including bins. Default is 0. Has no effect
+        if the bins have no "weight" column.
     save_dataframe : bool, optional
         Return the R dataframe as a string along with segments. Default is False.
     rscript_path : str, optional
@@ -336,20 +337,21 @@ def _do_segmentation(
     # Filter by distance from rolling quantiles
     if skip_outliers:
         filtered_cn = drop_outliers(filtered_cn, 50, skip_outliers)
-    # Filter by bin weights
-    if min_weight:
-        weight_too_low = (filtered_cn["weight"] < min_weight).fillna(True)
-    else:
-        weight_too_low = (filtered_cn["weight"] == 0).fillna(True)
-    n_weight_too_low = weight_too_low.sum() if len(weight_too_low) else 0
-    if n_weight_too_low:
-        filtered_cn = filtered_cn[~weight_too_low]
+    # Filter by bin weights. Bins without them are weighted equally from here on.
+    if "weight" in filtered_cn:
         if min_weight:
-            logging.debug(
-                "Dropped %d bins with weight below %s", n_weight_too_low, min_weight
-            )
+            weight_too_low = (filtered_cn["weight"] < min_weight).fillna(True)
         else:
-            logging.debug("Dropped %d bins with zero weight", n_weight_too_low)
+            weight_too_low = (filtered_cn["weight"] == 0).fillna(True)
+        n_weight_too_low = weight_too_low.sum() if len(weight_too_low) else 0
+        if n_weight_too_low:
+            filtered_cn = filtered_cn[~weight_too_low]
+            if min_weight:
+                logging.debug(
+                    "Dropped %d bins with weight below %s", n_weight_too_low, min_weight
+                )
+            else:
+                logging.debug("Dropped %d bins with zero weight", n_weight_too_low)
 
     if len(filtered_cn) != len(cnarr):
         msg = f"Dropped {len(cnarr) - len(filtered_cn)} / {len(cnarr)} bins"

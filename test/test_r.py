@@ -230,6 +230,17 @@ class RTests(unittest.TestCase):
         self.assertEqual(segarr.meta["filename"], arm.meta["filename"])
 
     @pytest.mark.slow
+    def test_cbs_without_weight(self):
+        """CBS segments bins without a weight column as equally weighted bins."""
+        equal = self.tas_cnr[self.tas_cnr["chromosome"] == "chr7"]
+        equal["weight"] = 1.0
+        bins = equal.as_dataframe(equal.data.drop(columns="weight"))
+        result = segmentation.do_segmentation(bins, "cbs")
+        expect = segmentation.do_segmentation(equal, "cbs")
+        self.assertGreater(len(result), 1)
+        pd.testing.assert_frame_equal(result.data, expect.data)
+
+    @pytest.mark.slow
     def test_cbs_smooth_single_bin_arm(self):
         """Issue #594: --smooth-cbs must not crash on a single-bin arm.
 

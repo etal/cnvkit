@@ -43,8 +43,8 @@ Which estimator each site uses
 
 **A value that measures one genomic interval is the weighted mean of the log2
 values of the bins in that interval**, with each bin weighted by its ``weight``
-column. Bins removed before segmentation, for example by
-``--drop-low-coverage``, do not contribute. This applies to:
+column, or equally if there is none. Bins removed before segmentation, for
+example by ``--drop-low-coverage``, do not contribute. This applies to:
 
 - The ``log2`` value of every segment written by the :ref:`segment` command,
   whichever segmentation method produced the breakpoints.
