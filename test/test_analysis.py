@@ -5,6 +5,7 @@ import inspect
 import logging
 import unittest
 import warnings
+from io import StringIO
 from unittest import mock
 
 import pytest
@@ -49,6 +50,7 @@ from cnvlib import (
     smoothing,
     vary,
 )
+from skgenome import tabio
 
 
 class AnalysisTests(unittest.TestCase):
@@ -796,6 +798,64 @@ class AnalysisTests(unittest.TestCase):
         """The error names the missing column."""
         with self.assertRaisesRegex(ValueError, "'weight' column"):
             bintest.do_bintest(*self._unweighted_bins(5))
+
+    def test_bintest_undefined_bins(self):
+        """Bins without a p-value are skipped as if absent, with one warning."""
+        bins, segments = self._unweighted_bins(20)
+        bins["weight"] = 0.96
+        bins[3, "log2"] = 2.0
+        expected = bintest.do_bintest(
+            bins[np.arange(20) != 7], segments, alpha=1.1
+        ).data.reset_index(drop=True)
+        self.assertEqual((expected["p_bintest"] < 0.005).sum(), 1)
+        for column, value in (("weight", np.nan), ("weight", 1.2), ("log2", np.nan)):
+            broken = bins.copy()
+            broken[7, column] = value
+            with (
+                self.subTest(column=column, value=value),
+                warnings.catch_warnings(),
+                self.assertLogs(level="WARNING") as logs,
+            ):
+                warnings.simplefilter("error")
+                result = bintest.do_bintest(broken, segments, alpha=1.1)
+                pd.testing.assert_frame_equal(
+                    result.data.reset_index(drop=True), expected, check_exact=True
+                )
+                self.assertEqual(len(logs.output), 1)
+                self.assertIn("1 of 20 bins", logs.output[0])
+
+    def test_bintest_weight_one(self):
+        """A bin of weight 1 at its segment mean is tested, with p = 1."""
+        bins, segments = self._unweighted_bins(20)
+        bins["weight"] = 0.96
+        bins[3, "log2"] = 2.0
+        bins[7, "log2"] = 0.5
+        bins[7, "weight"] = 1.0
+        with self.assertNoLogs(level="WARNING"):
+            result = bintest.do_bintest(bins, segments, alpha=1.1)
+        self.assertEqual(len(result), 20)
+        self.assertEqual(result["p_bintest"].iat[7], 1.0)
+        self.assertLess(result["p_bintest"].iat[3], 0.005)
+
+    def test_bintest_no_bins(self):
+        """Without bins to test, the result is empty."""
+        bins, segments = self._unweighted_bins(5)
+        bins["weight"] = 0.96
+        elsewhere = segments.as_dataframe(segments.data.assign(chromosome="chr2"))
+        header_only = tabio.read(
+            StringIO("\t".join(bins.data.columns) + "\n"), into=cnary.CopyNumArray
+        )
+        off_target = bins.copy()
+        off_target["gene"] = "Antitarget"
+        for name, cna, segs in (
+            ("header only", header_only, None),
+            ("not in segments", bins, elsewhere),
+            ("off-target only", off_target, segments),
+        ):
+            with self.subTest(name):
+                result = bintest.do_bintest(cna, segs, target_only=True)
+                self.assertEqual(len(result), 0)
+                self.assertIn("p_bintest", result)
 
     def test_segmetrics(self):
         """The 'segmetrics' command, at the smoothing default users get."""
