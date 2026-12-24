@@ -76,6 +76,52 @@ class SegfiltersTests(unittest.TestCase):
         self.assertGreater(len(result), 0)
         self.assertFalse(np.isnan(result["weight"]).any())
 
+    def test_squash_region_without_weight(self):
+        """Without weights, each bin counts equally, or else each row."""
+        table = self._segment_table(
+            3, log2=[0.0, 0.3, 0.6], probes=[1, 2, 6], cn=[5, 8, 20]
+        )
+        for name, data, log2, cn in (
+            ("probes", table, 4.2 / 9, 20),
+            ("NaN probes", table.assign(probes=[np.nan, 2, 6]), 4.2 / 8, 20),
+            ("zero probes", table.assign(probes=0), 0.3, 8),
+            ("no probes", table.drop(columns="probes"), 0.3, 8),
+        ):
+            with self.subTest(name):
+                row = segfilters.squash_region(data).iloc[0]
+                self.assertAlmostEqual(row["log2"], log2)
+                self.assertEqual(row["cn"], cn)
+                self.assertNotIn("weight", row)
+
+    def test_filters_without_weight(self):
+        """Every filter accepts segments without weights, e.g. from import-seg."""
+        table = self._segment_table(
+            3,
+            log2=[0.0, 0.04, 1.5],
+            probes=[30, 10, 10],
+            cn=[2, 2, 6],
+            ci_lo=[-1, -1, 1],
+            ci_hi=[1, 1, 2],
+            sem=0.1,
+            stdev=0.1,
+        )
+        segarr = cnary.CopyNumArray(table)
+        for filt in ("cn", "ci", "sem", "bic"):
+            with self.subTest(filt):
+                result = getattr(segfilters, filt)(segarr)
+                self.assertEqual(result["probes"].tolist(), [40, 10])
+                np.testing.assert_allclose(result["log2"], [0.01, 1.5])
+        self.assertEqual(segfilters.ampdel(segarr)["probes"].tolist(), [10])
+
+    def test_bic_without_variance(self):
+        """BIC still skips itself after another filter has merged segments."""
+        table = self._segment_table(
+            3, log2=[0.0, 0.03, 0.3], probes=[10, 30, 10], ci_lo=[-1, -1, 0.1], ci_hi=1
+        )
+        filtered = segfilters.ci(cnary.CopyNumArray(table))
+        self.assertEqual(filtered["probes"].tolist(), [40, 10])
+        self.assertEqual(len(segfilters.bic(filtered)), 2)
+
     def test_squash_region_nan_gene(self):
         """squash_region handles NaN gene names without crashing (issue #900)."""
         df = pd.DataFrame(

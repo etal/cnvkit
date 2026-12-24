@@ -304,7 +304,9 @@ In addition to the ``chromosome``, ``start``, ``end``, ``gene``, ``log2``,
 ``depth`` and ``weight`` columns present in .cnr files, the .cns file format has
 the additional column ``probes``, indicating the number of bins covered by the
 segment. CNVkit always writes this column, but treats it as optional on input,
-so segment files from other tools can be loaded without it.
+so segment files from other tools can be loaded without it. The ``weight`` column
+may also be missing, for example from the output of :ref:`import-seg`, and is not
+added when such segments are merged.
 
 The **gene** column concatenates the gene names of all the bins that the segment
 covers. The **weight** column sums the bin-level weights, and the **depth** and

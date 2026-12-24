@@ -1398,16 +1398,19 @@ combined:
   intervals which behaves *similarly*.
 
 In each case, adjacent segments with the same value according to the given
-criteria are merged together and the column values are recalculated
-appropriately. For example, "probes" and "nbaf" are summed, while "log2" and
-"baf" are averaged, weighted by the segments' weights. The average "baf" leaves
-out segments without a value, and mirrors the other values to the same side of
-0.5, since 0.1 and 0.9 indicate the same allelic imbalance. Segments on different
-chromosomes or with different allele-specific copy number values will not be
-merged, even if the total copy number is the same. A segment without
+criteria are merged together and the column values are recalculated appropriately.
+For example, "probes" and "nbaf" are summed, while "log2" and "baf" are averaged,
+weighted by the segments' weights. If the file has no "weight" column, as in the
+output of :ref:`import-seg`, the segments are weighted by "probes" instead. If
+that column is missing, too, they are weighted equally, and the output gains a
+"probes" column that counts the merged segments, not bins. The average "baf"
+leaves out segments without a value, and mirrors the other values to the same side
+of 0.5, since 0.1 and 0.9 indicate the same allelic imbalance. Segments on
+different chromosomes or with different allele-specific copy number values will
+not be merged, even if the total copy number is the same. A segment without
 heterozygous SNPs has no allele-specific copy numbers. It is merged with its
-neighbors where their values agree, or where only one neighbor has values.
-Between neighbors whose values differ, it remains a separate segment.
+neighbors where their values agree, or where only one neighbor has values. Between
+neighbors whose values differ, it remains a separate segment.
 
 
 .. _bintest:

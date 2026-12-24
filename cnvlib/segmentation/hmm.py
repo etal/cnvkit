@@ -919,7 +919,7 @@ def variants_in_segment(
                 )
 
             # Merge adjacent bins with the same state to create segments
-            fake_cnarr = CNA(varr.add_columns(weight=1, log2=0, gene=".").data)
+            fake_cnarr = CNA(varr.add_columns(log2=0, gene=".").data)
             results = squash_by_groups(
                 fake_cnarr, varr.as_series(state_seq), by_arm=False
             )
