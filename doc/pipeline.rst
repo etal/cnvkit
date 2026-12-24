@@ -1429,8 +1429,8 @@ call focal bin-level CNVs.
 Each bin in a .cnr file is tested individually for non-neutral copy number.
 Specifically, we calculate the probability of a bin's log2 value versus a normal
 distribution with a mean of 0 and standard deviation back-calculated from bin
-weight. Bin p-values are eventually corrected for multiple hypothesis testing by
-the Benjamini-Hochberg method.
+weight, so the .cnr file must have a "weight" column. Bin p-values are eventually
+corrected for multiple hypothesis testing by the Benjamini-Hochberg method.
 
 Output is another .cnr with an additional column "p_bintest" holding each bin's
 p-value. Rows that are not significant, i.e. whose p-value is above the

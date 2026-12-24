@@ -298,6 +298,15 @@ Supported stats:
   repeated runs on the same input give identical bounds, and no two segments
   draw the same resample pattern merely by having the same number of bins.
 
+  The added noise is estimated from the weights of the bins. If the .cnr file has
+  no "weight" column, no noise is added for these small segments, and a warning is
+  logged, because their intervals are then too narrow: in simulations with normally
+  distributed bins, about 50%, 70% and 88% of the nominal 95% intervals for
+  segments of 2, 3 and 10 bins contain the true mean, compared with about 93% if
+  the weights match the noise of the bins. More segments then pass
+  ``call --filter ci`` as copy number changes. The same applies to
+  :ref:`genemetrics`.
+
 - Prediction interval (``--pi``), estimated by the range between the 2.5-97.5
   percentiles of the segment's bin-level log2 ratios. The upper and lower bounds
   are output as columns ``pi_lo`` and ``pi_hi``.

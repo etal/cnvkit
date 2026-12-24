@@ -189,7 +189,9 @@ def do_genemetrics(
         always use smoothed bootstrap, False to never use it. If int: use smoothed
         bootstrap when gene has <= this many bins. Smoothed bootstrap adds
         Gaussian noise to improve CI accuracy for small genes. BCa correction
-        is applied when smoothing is not used. Default is 10.
+        is applied when smoothing is not used. Default is 10. Bins without a
+        "weight" column have equal weights and no noise estimate, so the
+        confidence intervals of smoothed genes are too narrow.
 
     Returns
     -------
@@ -244,6 +246,9 @@ def do_genemetrics(
             table.segment_probes if "segment_probes" in table.columns else table.probes
         )
         table = table[n_probes >= min_probes]
+    if "ci" in interval_stats and "weight" not in cnarr and len(table):
+        n_bins = table.probes - table.low_probes if skip_low else table.probes
+        segmetrics.warn_if_unsmoothed(n_bins, smoothed)
     return table
 
 
