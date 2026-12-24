@@ -427,7 +427,8 @@ class CopyNumArray(GenomicArray):
         or subtract 1 for a female sample vs. male reference, so that chrX log2
         values are comparable across samples with different chromosomal sex.
         Statistics on the log2 scale are shifted by the same amount; see
-        `shift_log2`.
+        `shift_log2`. If `diploid_parx_genome` is given, the pseudoautosomal
+        regions on X are not shifted.
         """
         outprobes = self.copy()
         if is_xx is None:
@@ -441,11 +442,11 @@ class CopyNumArray(GenomicArray):
             )
         if is_xx and is_haploid_x_reference:
             # Female: divide X coverages by 2 (in log2: subtract 1)
-            outprobes.shift_log2(-1.0, outprobes.chr_x_filter())
+            outprobes.shift_log2(-1.0, outprobes.chr_x_filter(diploid_parx_genome))
             # Male: no change
         elif not is_xx and not is_haploid_x_reference:
             # Male: multiply X coverages by 2 (in log2: add 1)
-            outprobes.shift_log2(1.0, outprobes.chr_x_filter())
+            outprobes.shift_log2(1.0, outprobes.chr_x_filter(diploid_parx_genome))
             # Female: no change
         return outprobes
 

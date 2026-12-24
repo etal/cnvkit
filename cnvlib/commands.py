@@ -1741,9 +1741,13 @@ def _cmd_diagram(args: argparse.Namespace) -> None:
             args.diploid_parx_genome,
         )
         if cnarr:
-            cnarr = cnarr.shift_xx(args.male_reference, is_sample_female)  # type: ignore[arg-type]
+            cnarr = cnarr.shift_xx(
+                args.male_reference, is_sample_female, args.diploid_parx_genome
+            )
         if segarr:
-            segarr = segarr.shift_xx(args.male_reference, is_sample_female)  # type: ignore[arg-type]
+            segarr = segarr.shift_xx(
+                args.male_reference, is_sample_female, args.diploid_parx_genome
+            )
     outfname = diagram.create_diagram(
         cnarr,  # type: ignore[arg-type]
         segarr,  # type: ignore[arg-type]
