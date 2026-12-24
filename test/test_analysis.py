@@ -574,6 +574,27 @@ class AnalysisTests(unittest.TestCase):
         )
         self.assertTrue(finite.all())
 
+    def test_shift_log2_matches_statistics_of_shifted_bins(self):
+        """Shifting a segment's statistics is the same as shifting its bins."""
+        bins = cnvlib.read("formats/amplicon.cnr")
+        segments = cnvlib.read("formats/amplicon.cns")
+        stats = {
+            "location_stats": ["mean", "median", "mode"],
+            "spread_stats": ["stdev", "sem", "mad", "mse", "iqr", "bivar"],
+            "interval_stats": ["ci", "pi"],
+        }
+        # The bootstrap is seeded from the values, so a shift of the bins would
+        # otherwise also draw a different resample
+        with mock.patch.object(
+            segmetrics, "_rng_from_values", lambda *_args: np.random.default_rng(1)
+        ):
+            shifted = segmetrics.do_segmetrics(bins, segments, **stats)
+            shifted.shift_log2(0.75)
+            bins["log2"] += 0.75
+            segments["log2"] += 0.75
+            expect = segmetrics.do_segmetrics(bins, segments, **stats)
+        pd.testing.assert_frame_equal(shifted.data, expect.data, atol=1e-6)
+
     def test_smoothed_bootstrap_ci_is_reproducible(self):
         """Repeated ``--ci`` runs on the same input must give identical bounds.
 
