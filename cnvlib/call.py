@@ -358,7 +358,14 @@ def absolute_threshold(
     Integer values are assigned for log2 ratio values up to each given
     threshold value in sequence, counting up from zero.
     Above the last threshold value, integer copy numbers are called assuming
-    full purity, rounding up from the reference copy number.
+    full purity, and rounded up.
+
+    The thresholds are for chromosomes with `ploidy` copies in the reference. For
+    those with fewer, i.e. Y, and X with a haploid X reference, the integer value is
+    scaled by the reference copy number and truncated; above the last threshold, it
+    is rounded to the nearest integer instead of up, so that noise around the log2
+    ratio of 1 expected for 2 copies of X is not called as a gain. It is never less
+    than the value just below the last threshold.
 
     `DIPLOID_THRESHOLDS` follow this heuristic for calling CNAs in a tumor sample:
     assume a diploid tumor at 50% tumor cell clonality (including normal cell
@@ -400,10 +407,17 @@ def absolute_threshold(
         for cnum, thresh in enumerate(thresholds):
             if log2 <= thresh:
                 if ref_copies != ploidy:
-                    cnum = int(cnum * ref_copies / ploidy)
+                    cnum = int(cnum * (ref_copies / ploidy))
                 break
         else:
-            cnum = int(np.ceil(_log2_ratio_to_absolute_pure(log2, ref_copies)))
+            copies = _log2_ratio_to_absolute_pure(log2, ref_copies)
+            if ref_copies == ploidy:
+                cnum = int(np.ceil(copies))
+            else:
+                # At least the value just below the last threshold
+                cnum = max(
+                    int(cnum * (ref_copies / ploidy)), int(round_half_down(copies))
+                )
         absolutes[idx] = cnum
     return absolutes
 

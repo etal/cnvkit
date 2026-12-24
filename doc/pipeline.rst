@@ -1321,6 +1321,22 @@ If log2 value is up to                  Copy number
 ...                                     ...
 =====================================   ===========
 
+Above the last threshold, the log2 ratio is converted to absolute scale as for a
+pure sample and rounded up, so in a diploid genome, a log2 ratio just above 0.7 is
+called as 4 copies.
+
+These copy numbers are for chromosomes that have the full ``--ploidy`` in the
+reference. On chromosome Y, and on chromosome X with a haploid X reference
+(``-y``), the reference has half as many copies. With the default thresholds, log2
+ratios up to -0.25 are called as 0 copies there, and those up to 0.7 as 1 copy.
+Above the last threshold, the copy number is rounded to the nearest integer, not
+up: 2 copies are expected at a log2 ratio of 1, and are called up to 1.32. This
+includes the two copies of X in a female sample. A gain of chromosome X in a female
+sample with many normal cells can therefore be missed with ``-y``; rescaling for
+``--purity`` avoids this. Versions of CNVkit before 0.9.15 rounded up here, too, and
+so called a neutral X in a female sample as 3 copies if its log2 ratio was slightly
+above 1.
+
 For homogeneous samples of known ploidy, you can calculate cutoffs from scratch
 by log-transforming the integer copy number values of interest, plus .5 (for
 rounding), divided by the ploidy. For a diploid genome::

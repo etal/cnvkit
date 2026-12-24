@@ -78,11 +78,11 @@ Diploid X (default)             0              −1
 Haploid X (``-y``)              +1             0
 ============================== ============== ==============
 
-The default :ref:`call` ``-m threshold`` thresholds operate on the log2
-ratio *after* this expected position is taken into account, so a normal
-diploid chrX in a female sample is called as ``cn=2`` regardless of which
-reference type the user chose — provided sample sex was inferred or
-specified correctly.
+The :ref:`call` ``-m threshold`` method takes the reference type into account, but
+not the sample sex, unless the log2 ratios are rescaled for ``--purity``. With the
+default thresholds and a haploid X reference, it calls log2 ratios on chromosome X
+above 0.7 and up to 1.32 as ``cn=2``, so a normal diploid chrX in a female sample is
+called as ``cn=2`` with either reference type.
 
 For surfacing chrX/chrY variants in exports, the sex-aware view lives in VCF
 and in BED via ``export bed --show variant``; both filter against the
