@@ -648,6 +648,28 @@ class DiagramGeneLabelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             args.func(args)
 
+    def test_cmd_diagram_leaves_out_diploid_par(self):
+        """`diagram --diploid-parx-genome` does not adjust PAR1 for sex."""
+        cnarr = cnary.CopyNumArray.from_rows(
+            [
+                ["chr1", 1000000, 1000100, "AUTO", 0.0],
+                ["chrX", 640975, 641119, "PAR1", 0.0],
+                ["chrX", 70000000, 70000100, "NONPAR", -1.0],
+            ]
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fname = os.path.join(tmpdir, "sample.cnr")
+            tabio.write(cnarr, fname)
+            option = "--diploid-parx-genome=grch38"
+            args = commands.parse_args(
+                ["diagram", fname, "-s", fname, "-x", "male", option]
+            )
+            with mock.patch.object(diagram, "create_diagram") as create_diagram:
+                args.func(args)
+        bins, segments = create_diagram.call_args.args[:2]
+        self.assertEqual(list(bins["log2"]), [0.0, 0.0, 0.0])
+        self.assertEqual(list(segments["log2"]), [0.0, 0.0, 0.0])
+
     def test_cmd_diagram_plumbs_new_args_to_create_diagram(self):
         """`_cmd_diagram` forwards gene_names and directional thresholds.
 

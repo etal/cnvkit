@@ -795,6 +795,35 @@ class CNATests(unittest.TestCase):
         self.assertEqual(df.iloc[0]["X_logratio"], "NA")
         self.assertEqual(df.iloc[0]["Y_logratio"], "NA")
 
+    def test_shift_xx_leaves_out_diploid_par(self):
+        """With `diploid_parx_genome`, PAR1/2 are not adjusted for sex."""
+        cnarr = cnary.CopyNumArray.from_rows(
+            [
+                ["chr1", 1000000, 1000100, "AUTO", 0.25],
+                ["chrX", 640975, 641119, "PAR1", 0.25],
+                ["chrX", 2600000, 2800000, "PAR1-boundary", 0.25],
+                ["chrX", 70000000, 70000100, "NONPAR", 0.25],
+                ["chrX", 155800000, 155800100, "PAR2", 0.25],
+                ["chrY", 640975, 641119, "PAR1Y", 0.25],
+            ]
+        )
+        cnarr["ci_lo"] = cnarr["log2"] - 0.125
+        all_x = np.array([0, 1, 1, 1, 1, 0])
+        non_par = np.array([0, 0, 1, 1, 0, 0])
+        for is_haploid_x_reference, is_xx, shift in (
+            (False, False, 1.0),
+            (True, True, -1.0),
+            (False, True, 0.0),
+            (True, False, 0.0),
+        ):
+            for genome, is_shifted in ((None, all_x), ("grch38", non_par)):
+                with self.subTest(shift=shift, is_xx=is_xx, genome=genome):
+                    result = cnarr.shift_xx(is_haploid_x_reference, is_xx, genome)
+                    for name in ("log2", "ci_lo"):
+                        self.assertEqual(
+                            list(result[name] - cnarr[name]), list(shift * is_shifted)
+                        )
+
     def test_residuals(self):
         cnarr = cnvlib.read("formats/amplicon.cnr")
         segments = cnvlib.read("formats/amplicon.cns")

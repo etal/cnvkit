@@ -105,7 +105,9 @@ gene's if a requested statistic was already a column of the .cns file.
 On chromosome X, *log2* is adjusted by 1 if the sample's sex does not match the
 ploidy of X in the reference. The averages and intervals copied from the .cns
 file are adjusted in the same way, but a *p_ttest* column is not. Versions of
-CNVkit before 0.9.15 adjusted only *log2*.
+CNVkit before 0.9.15 adjusted only *log2*. If ``--diploid-parx-genome`` is given,
+bins and segments that lie within the pseudoautosomal regions are not adjusted
+(see :doc:`sex`).
 
 Versions of CNVkit before 0.9.15 wrote no *low_probes* column, so every column
 after *probes* was one position to the left, and ``--drop-low-coverage`` did

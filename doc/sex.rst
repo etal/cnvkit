@@ -257,7 +257,15 @@ same for females and males, the sex prediction expects the same coverage on X
 in PAR1/2 for both sexes, etc.), and to expect no copies of PAR1/2 on chromosome
 Y. Versions of CNVkit before 0.9.15 did not apply the option to the copy numbers
 assigned by :ref:`batch`, by :ref:`call` without ``--purity`` or with
-``-m threshold``, or by ``export bed`` to segments without a "cn" column.
+``-m threshold``, or by ``export bed`` to segments without a "cn" column. Those
+versions also adjusted PAR1/2 like the rest of chromosome X in :ref:`genemetrics`,
+:ref:`diagram`, :ref:`heatmap` and the diagram drawn by ``batch``.
+
+The option should be given to every command that accepts it, starting with
+:ref:`reference`. If the reference was built without it, the log2 ratios in
+PAR1/2 depend on the sexes of the samples in the reference and on
+``--male-reference``, and the later commands do not correct them. A bin or
+segment that extends beyond PAR1/2 is treated like the rest of chromosome X.
 
 The supported builds are ``grch37`` and ``grch38``; the UCSC names ``hg19`` and
 ``hg38`` are accepted as aliases, since their chromosome X and Y coordinates
