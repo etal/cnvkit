@@ -50,7 +50,9 @@ column. Bins removed before segmentation, for example by
   whichever segmentation method produced the breakpoints.
 - The ``log2`` value of a segment that the :ref:`call` command merges from
   several others, which is the weighted mean of the merged segments and
-  therefore of their bins.
+  therefore of their bins. Segments without a ``weight`` column are weighted by
+  ``probes``, as if all bins had the same weight, or equally if that column is
+  missing, too.
 - The gene-level ``log2`` value that :ref:`genemetrics` reports when no
   segments are given.
 - A gene that the :ref:`diagram` command draws as a feature of its own, so that

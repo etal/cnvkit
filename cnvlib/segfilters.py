@@ -148,6 +148,11 @@ def squash_region(cnarr: DataFrame) -> DataFrame:
     Bins with NaN weights are excluded from weighted averages and medians;
     if all weights are NaN, falls back to unweighted aggregation.
 
+    Without a weight column, e.g. in segments from another program, rows are
+    weighted by probes, so that each bin counts equally, or are weighted equally
+    if there is no probes column either.  The output then has no weight column.
+    If probes is missing, it is added to the output as the number of input rows.
+
     All columns present in the input are preserved.  Core columns (chromosome,
     start, end, log2, gene, probes, weight) and well-known optional columns
     (depth, baf, nbaf, cn, cn1/cn2, p_bintest) use purpose-built aggregation.
@@ -159,8 +164,12 @@ def squash_region(cnarr: DataFrame) -> DataFrame:
     downstream filters can still use them after a prior filter has merged
     segments.
     """
-    assert "weight" in cnarr
-    wt = cnarr["weight"].to_numpy()
+    if "weight" in cnarr:
+        wt = cnarr["weight"].to_numpy()
+    elif "probes" in cnarr:
+        wt = cnarr["probes"].to_numpy(dtype=float)
+    else:
+        wt = np.ones(len(cnarr))
     valid_wt = ~np.isnan(wt)
     region_weight = float(np.nansum(wt))
 
@@ -179,7 +188,8 @@ def squash_region(cnarr: DataFrame) -> DataFrame:
     out["log2"] = _wavg(cnarr["log2"])
     out["gene"] = join_strings(cnarr["gene"])
     out["probes"] = cnarr["probes"].sum() if "probes" in cnarr else len(cnarr)
-    out["weight"] = region_weight
+    if "weight" in cnarr:
+        out["weight"] = region_weight
     if "depth" in cnarr:
         out["depth"] = _wavg(cnarr["depth"])
     if "baf" in cnarr:
