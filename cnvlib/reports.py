@@ -297,17 +297,21 @@ def gene_metrics_by_segment(
     """Identify genes where segmented copy ratio exceeds `threshold`.
 
     In the output table, show each segment's weight and probes as segment_weight
-    and segment_probes, alongside the gene-level weight and probes.
+    and segment_probes, alongside the gene-level weight and probes. Other
+    columns of `segments` keep their names, unless the same statistic is
+    requested for the genes. The plain name then holds the gene's value, and
+    ``segment_<name>`` holds the segment's.
 
     NB: Adjust the sample's sex-chromosome log2 values beforehand with shift_xx,
     otherwise all chrX/chrY genes may be reported gained/lost.
     """
-    extra_cols = [
-        col
+    stat_cols = _stat_columns(location_stats, spread_stats, interval_stats)
+    out_names = {
+        col: f"segment_{col}" if col in stat_cols else col
         for col in segments.data.columns
         if col not in cnarr.data.columns and col not in ("depth", "probes", "weight")
-    ]
-    for colname in extra_cols:
+    }
+    for colname in out_names:
         cnarr[colname] = np.nan
     for segment, subprobes in cnarr.by_ranges(segments):
         if abs(segment.log2) >= threshold:
@@ -326,9 +330,31 @@ def gene_metrics_by_segment(
                     row["segment_weight"] = segment.weight
                 if hasattr(segment, "probes"):
                     row["segment_probes"] = segment.probes
-                for colname in extra_cols:
-                    row[colname] = getattr(segment, colname)
+                for colname, out_name in out_names.items():
+                    row[out_name] = getattr(segment, colname)
                 yield row
+
+
+def _stat_columns(
+    location_stats: tuple[()] | list[str],
+    spread_stats: tuple[()] | list[str],
+    interval_stats: tuple[()] | list[str],
+) -> list[str]:
+    """Name the output columns of the requested statistics.
+
+    The ci and pi bounds are always in this order, not the order of
+    `interval_stats`, which follows the command line.
+    """
+    return [
+        *location_stats,
+        *spread_stats,
+        *(
+            f"{name}_{bound}"
+            for name in ("ci", "pi")
+            if name in interval_stats
+            for bound in ("lo", "hi")
+        ),
+    ]
 
 
 def compute_gene_stats(
@@ -380,21 +406,9 @@ def compute_gene_stats(
         return {}
 
     # A gene left with no usable bins reports every requested statistic as
-    # NaN, so that each row of the table carries the same fields. The ci and
-    # pi names are generated in this fixed order, not the order of
-    # `interval_stats`, which follows the command line.
+    # NaN, so that each row of the table carries the same fields.
     stats_dict: dict[str, float] = dict.fromkeys(
-        (
-            *location_stats,
-            *spread_stats,
-            *(
-                f"{name}_{bound}"
-                for name in ("ci", "pi")
-                if name in interval_stats
-                for bound in ("lo", "hi")
-            ),
-        ),
-        np.nan,
+        _stat_columns(location_stats, spread_stats, interval_stats), np.nan
     )
     bins_log2 = bins["log2"].to_numpy()
     if len(bins_log2) == 0:

@@ -315,6 +315,58 @@ class AnalysisTests(unittest.TestCase):
         self.assertAlmostEqual(table.loc["AMP", "mean"], 1.0)
         self.assertTrue(table.loc["AMP", stat_cols].notna().all())
 
+    def test_genemetrics_keeps_gene_and_segment_statistics_apart(self):
+        """A statistic requested for the genes is not replaced by the segment's.
+
+        `segmetrics` and `batch` write statistics to the .cns file under the
+        names that genemetrics uses for the same statistics of a gene.
+        """
+        cnarr = cnvlib.read("formats/amplicon.cnr")
+        plain = cnvlib.read("formats/amplicon.cns")
+        segments = plain.copy()
+        segment_values = {
+            "ci_hi": 101.0,
+            "ci_lo": 102.0,
+            "cn": 103,
+            "mean": 104.0,
+            "pi_lo": 105.0,
+            "stdev": 106.0,
+        }
+        for name, value in segment_values.items():
+            segments[name] = value
+
+        def genemetrics(segarr, **stats):
+            return commands.do_genemetrics(
+                cnarr, segarr, is_haploid_x_reference=True, **stats
+            )
+
+        requested = {
+            "location_stats": ["mean"],
+            "spread_stats": ["stdev"],
+            "interval_stats": ["ci"],
+        }
+        expect = genemetrics(plain, **requested)
+        table = genemetrics(segments, **requested)
+        self.assertGreater(len(table), 0)
+        pd.testing.assert_frame_equal(table[expect.columns], expect)
+        for name in ("ci_hi", "ci_lo", "mean", "stdev"):
+            self.assertTrue((table[f"segment_{name}"] == segment_values[name]).all())
+        # Not requested for the genes, so the segment's value keeps its name
+        for name in ("cn", "pi_lo"):
+            self.assertTrue((table[name] == segment_values[name]).all())
+            self.assertNotIn(f"segment_{name}", table)
+        # The segment's values follow the columns of a table without statistics
+        self.assertEqual(
+            list(table.columns),
+            [
+                *genemetrics(segments).columns,
+                "segment_ci_hi",
+                "segment_ci_lo",
+                "segment_mean",
+                "segment_stdev",
+            ],
+        )
+
     @pytest.mark.slow
     def test_genemetrics_with_stats(self):
         """The 'genemetrics' command with statistics options."""
