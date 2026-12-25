@@ -22,9 +22,12 @@ Pull the image from `Docker Hub <https://hub.docker.com/r/etal/cnvkit/>`_::
 Run CNVkit commands with your data mounted into the container::
 
     docker run -v /path/to/data:/data etal/cnvkit:latest \
-        cnvkit.py batch /data/samples/*.bam \
+        cnvkit.py batch /data/samples/Sample1.bam /data/samples/Sample2.bam \
         -r /data/reference.cnn \
         -d /data/output
+
+The host's shell expands a pattern such as ``*.bam`` before the container starts. To
+use one with paths inside the container, run the command in an interactive shell.
 
 Open an interactive shell, or just print the version::
 

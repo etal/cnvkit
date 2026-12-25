@@ -9,8 +9,9 @@ Module ``cnvlib`` contents
     :undoc-members:
     :show-inheritance:
 
-The one function exposed at the top level, ``read``, loads a file in CNVkit's
-BED-like tabular format and returns a CopyNumArray instance. For your own
+At the top level, the function ``read`` loads a file in CNVkit's
+BED-like tabular format and returns a CopyNumArray instance, ``write`` saves one, and
+the ``do_*`` functions, such as ``do_call``, run the CNVkit commands. For your own
 scripting, you can usually accomplish what you need using just the CopyNumArray
 and GenomicArray methods available on this returned object (see
 :ref:`api_classes`).

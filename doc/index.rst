@@ -38,11 +38,11 @@ If you use this software in a publication, please cite our paper describing CNVk
 
 Also please cite the supporting paper for the segmentation method you use:
 
-PSCBS and DNAcopy (``cbs``, the default):
-    - Olshen, A.B., Bengtsson, H., Neuvial, P., Spellman, P.T., Olshen, R.A., & Seshan, V.E. (2011).
-      `Parent-specific copy number in paired tumor-normal studies using circular binary segmentation.
-      <https://doi.org/10.1093/bioinformatics/btr329>`_
-      *Bioinformatics* 27(15):2038–46.
+DNAcopy (``cbs``, the default):
+    - Olshen, A.B., Venkatraman, E.S., Lucito, R., & Wigler, M. (2004).
+      `Circular binary segmentation for the analysis of array-based DNA copy number data.
+      <https://doi.org/10.1093/biostatistics/kxh008>`_
+      *Biostatistics* 5(4):557–72.
     - Venkatraman, E.S., & Olshen, A.B. (2007).
       `A faster circular binary segmentation algorithm for the analysis of array CGH data.
       <https://doi.org/10.1093/bioinformatics/btl646>`_
@@ -52,6 +52,14 @@ HaarSeg (``haar``):
     `A fast and flexible method for the segmentation of aCGH data.
     <https://doi.org/10.1093/bioinformatics/btn272>`_
     *Bioinformatics* 24(16):i139-45.
+
+If you use the allele-specific copy numbers of the :ref:`call` command, please also cite
+the method that they follow:
+
+    Olshen, A.B., Bengtsson, H., Neuvial, P., Spellman, P.T., Olshen, R.A., & Seshan, V.E. (2011).
+    `Parent-specific copy number in paired tumor-normal studies using circular binary segmentation.
+    <https://doi.org/10.1093/bioinformatics/btr329>`_
+    *Bioinformatics* 27(15):2038–46.
 
 Command line usage
 ------------------
