@@ -47,7 +47,9 @@ column, or equally if there is none. Bins removed before segmentation, for
 example by ``--drop-low-coverage``, do not contribute. This applies to:
 
 - The ``log2`` value of every segment written by the :ref:`segment` command,
-  whichever segmentation method produced the breakpoints.
+  whichever segmentation method produced the breakpoints. (Where the ``cbs`` or
+  ``none`` method splits a segment by allele frequency, given a VCF, the parts keep
+  the ``log2`` value of the whole.)
 - The ``log2`` value of a segment that the :ref:`call` command merges from
   several others, which is the weighted mean of the merged segments and
   therefore of their bins. Segments without a ``weight`` column are weighted by
@@ -69,13 +71,15 @@ this weighted mean.
 is a robust estimator.** This applies to:
 
 - The expected log2 coverage of a bin in a pooled :ref:`reference`, which is
-  Tukey's biweight location of that bin across the normal samples, with the
-  biweight midvariance as its spread. One atypical sample does not move the
-  expected value.
+  Tukey's biweight location of that bin across the normal samples and one
+  pseudo-sample of neutral coverage, with the
+  biweight midvariance as its spread. One atypical sample among several does not
+  move the expected value.
 - The center that :ref:`fix`, :ref:`reference` and ``call --center`` shift a
   sample to, which by default is the median of the per-chromosome medians of
   the autosomal bins. Aneuploid chromosomes and unevenly targeted panels do not
-  move it.
+  move it. For a .cns file, ``call --center`` uses the segments in place of the
+  bins, each counted once regardless of its length.
 - The chromosome X and Y log2 ratios used to infer sex, which are medians
   relative to the autosomal median (see :doc:`sex`).
 - The variance of a sample's bins that :ref:`fix` uses to set bin weights,
@@ -112,6 +116,9 @@ Each site handles these bins as follows:
   lowers the mean of each segment that contains them. The command logs a
   warning when at least 1% of the autosomal bins are affected. The
   ``--drop-low-coverage`` option excludes them.
+- :ref:`call`: the bins or segments always remain in the output. The
+  ``--drop-low-coverage`` option excludes them from the calculation of the center
+  for ``--center``.
 - :ref:`segmetrics` and :ref:`metrics`: the bins are included by default. The
   ``--drop-low-coverage`` option excludes them from every statistic these
   commands compute.

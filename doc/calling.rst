@@ -42,59 +42,75 @@ sample, or apply log2 thresholds for integer calls, use :ref:`call` before
 exporting.
 
 
+.. _filter_merge:
+
 Filtering and merging
 ---------------------
 
-The ``call`` command provides two distinct mechanisms for cleaning up
-segmentation results: **filtering** (``--filter``) and **merging**
-(``--merge``).
+The :ref:`call` command provides two mechanisms for reducing the number of segments: **filtering** (``--filter``) and **merging** (``--merge``).
 
-**Filtering** (``--filter``) neutralizes statistically uncertain segments
-and merges them with adjacent neutral segments. This produces a clean call set
-suitable for VCF export:
+**Filtering** (``--filter``) merges or drops segments that do not support a copy number change:
 
-- ``--filter ci``: Use per-segment confidence intervals (from :ref:`segmetrics`
-  ``--ci``). Segments whose CI overlaps zero are set to neutral and merged with
-  adjacent neutrals. Segments confidently above or below zero are preserved
-  individually.
-- ``--filter sem``: Like ``ci``, but constructs the confidence interval from the
+- ``--filter ci``: Merge adjacent segments whose confidence intervals (from
+  :ref:`segmetrics` ``--ci``) overlap zero. The merged segment takes the weighted
+  mean of their log2 ratios. Segments whose interval lies entirely above or below
+  zero are preserved individually.
+- ``--filter sem``: Like ``ci``, but constructs a 95% confidence interval from the
   standard error of the mean (from :ref:`segmetrics` ``--sem``).
 - ``--filter cn``: After copy number calling, merge adjacent segments that have
   the expected neutral copy number (e.g. 2 for autosomes, 1 for chrX in males, in a
   diploid genome), rounded to an integer. Non-neutral segments are preserved
   individually even if adjacent segments share the same CN.
-- ``--filter ampdel``: Drop all segments that are not amplifications or
-  deletions, keeping only extreme events.
+- ``--filter ampdel``: Keep only segments with 5 copies or more, or with 0 copies,
+  and drop all others, including single-copy gains and losses.
+
+The ``ci`` and ``sem`` filters do not set any log2 ratio to zero.
+A segment whose interval overlaps zero, but that has no such neighbor to merge with, keeps its log2 ratio, and can still be called as a gain or loss.
 
 **Merging** (``--merge``) addresses over-segmentation by combining adjacent
 segments that likely represent the same event:
 
 - ``--merge bic``: Use the Bayesian Information Criterion to decide whether
   adjacent segments should be merged based on their log2 values. This runs
-  before copy number calling. See :ref:`segmetrics` for details on BIC.
+  before copy number calling. The variance of each segment is taken from the
+  ``stdev`` column (from :ref:`segmetrics` ``--stdev``) if present, or else
+  estimated from the segment's weight.
 - ``--merge cn``: Merge any adjacent segments with the same integer copy number.
   Unlike ``--filter cn`` which only merges neutral segments, this merges all
   same-CN segments (e.g. two adjacent cn=1 losses).
 
-With a VCF (``-v``), neither ``--filter cn`` nor ``--merge cn`` merges segments
-that have different allele-specific copy numbers; see "Filtering segments"
-under :ref:`call`.
+Where segments are merged, "probes" and "nbaf" are summed, while "log2" and "baf" are averaged, weighted by the segments' weights.
+If the file has no "weight" column, as in the output of :ref:`import-seg`, the segments are weighted by "probes" instead.
+If that column is missing, too, they are weighted equally, and the output gains a "probes" column that counts the merged segments, not bins.
+The average "baf" leaves out segments without a value, and mirrors the other values to the same side of 0.5, since 0.1 and 0.9 indicate the same allelic imbalance.
+
+Segments on different chromosomes are never merged.
+With a VCF (``-v``), ``--filter cn``, ``--filter ampdel`` and ``--merge cn`` also do not merge segments with different allele-specific copy numbers, even if the total copy number is the same.
+A segment without heterozygous SNPs has no allele-specific copy numbers.
+These options merge it with its neighbors where their values agree, or where only one neighbor has values; between neighbors whose values differ, it remains a separate segment.
+
+The ``ci``, ``sem`` and ``bic`` options are applied before the VCF is used, so "baf", "nbaf" and the allele-specific copy numbers are calculated from all heterozygous SNPs in the merged segment.
+These options can therefore merge a segment with copy-neutral loss of heterozygosity into a neighbor without it.
 
 Filters and merges can be combined. The order of operations is:
 
-1. Pre-CN filters (``ci``, ``sem``) — mark uncertain segments neutral
-2. Pre-CN merges (``bic``) — principled merging on log2 values
-3. Copy number calling (threshold/clonal)
-4. Post-CN filters (``cn``, ``ampdel``) — merge neutrals, drop non-events
-5. Post-CN merges (``cn``) — merge adjacent same-CN segments
+1. Re-centering (``--center``, ``--center-at``)
+2. Filters that use the log2 ratios (``ci``, ``sem``)
+3. The merge that uses the log2 ratios (``bic``)
+4. Rescaling for purity, and copy number calling (threshold/clonal)
+5. Filters that use the copy number (``cn``, ``ampdel``)
+6. The merge that uses the copy number (``cn``)
+
+The steps that use the copy number are not available with ``-m none``.
 
 Example usage::
 
-    # Filter uncertain segments, then merge over-segmentation
-    cnvkit.py call sample.cns --filter ci --merge bic
+    # Merge segments whose intervals overlap zero, then apply the BIC merge
+    cnvkit.py segmetrics sample.cnr -s sample.cns --ci -o sample.segmetrics.cns
+    cnvkit.py call sample.segmetrics.cns --filter ci --merge bic
 
-    # Aggressive cleanup: filter + merge by copy number
-    cnvkit.py call sample.cns --filter cn --merge cn
+    # Merge all adjacent segments with the same copy number
+    cnvkit.py call sample.cns --merge cn
 
     # Multiple filters
-    cnvkit.py call sample.cns --filter ci --filter cn
+    cnvkit.py call sample.segmetrics.cns --filter ci --filter cn

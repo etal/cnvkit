@@ -18,12 +18,13 @@ samples:
   copy number similarly to ``--method clonal``, but with smaller thresholds for
   calling single-copy changes. The default thresholds allow for mosaicism in CNVs,
   which have smaller log2 value than a single-copy CNV would indicate. (They're
-  more common than often thought.) At other ploidies, both methods assign the
-  nearest integer copy number.
+  more common than often thought.) Where mosaicism is not of interest, tighter cutoffs
+  may be more precise; see :ref:`call_methods`. At other ploidies, both methods assign
+  the nearest integer copy number.
 
-- The ``--filter`` option in :ref:`call` reduces the number of false-positive
-  segments returned; ``ci`` is the recommended filter, and the example below
-  shows the two commands it takes.
+- The ``--filter`` option in :ref:`call` merges adjacent segments that do not
+  support a copy number change (see :ref:`filter_merge`); ``ci`` is the recommended
+  filter, and the example below shows the two commands it takes.
 
 - The ``--drop-low-coverage`` option (see :doc:`tumor`) should not be used; it
   will typically remove germline deep deletions altogether, which is not
@@ -55,12 +56,13 @@ confidence level, corresponding to ``--alpha 0.5`` in :ref:`segmetrics`. To
 filter the segments more strictly, or to use any calling option that ``batch``
 does not expose, run :ref:`segmetrics` and :ref:`call` on a case sample's
 segmented ``.cns`` file. The default ``--alpha 0.05`` yields a wider
-confidence interval, so more of the uncertain segments are set to neutral and
-merged with their neighbors::
+confidence interval, so the intervals of more segments overlap zero, and such segments
+are merged where they are adjacent. The option ``--center median`` re-centers the log2
+ratios, as ``batch`` does, but before the filter instead of after it::
 
     cnvkit.py segmetrics results/Case1.cnr -s results/Case1.cns --ci \
         -o results/Case1.segmetrics.cns
-    cnvkit.py call results/Case1.segmetrics.cns --filter ci \
+    cnvkit.py call results/Case1.segmetrics.cns --center median --filter ci \
         -o results/Case1.germline.cns
 
 Repeat both commands for each case sample.

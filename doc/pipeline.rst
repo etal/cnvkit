@@ -5,17 +5,16 @@ Copy number calling pipeline
     :align: right
 
 Each operation is invoked as a sub-command of the main script, ``cnvkit.py``.
-A listing of all sub-commands can be obtained with ``cnvkit --help`` or ``-h``,
+A listing of all sub-commands can be obtained with ``cnvkit.py --help`` or ``-h``,
 and the usage information for each sub-command can be shown with the ``--help``
 or ``-h`` option after each sub-command name::
 
     cnvkit.py -h
     cnvkit.py target -h
 
-A sensible output file name is normally chosen if it isn't specified, except in
-the case of the text reporting commands, which print to standard output by
-default, and the matplotlib-based plotting commands (not ``diagram``), which
-will display the plots interactively on the screen by default.
+Most commands choose an output file name if none is given.
+The :ref:`target`, :ref:`access`, :ref:`bintest`, :ref:`purity <purity>` and text reporting commands, and most :ref:`export` formats, print to standard output by default.
+The matplotlib-based plotting commands (not ``diagram``) display the plots interactively on the screen by default.
 
 
 .. _batch:
@@ -23,7 +22,7 @@ will display the plots interactively on the screen by default.
 ``batch``
 ---------
 
-Run the CNVkit pipeline on one or more BAM files::
+Run the CNVkit pipeline on one or more BAM, CRAM or :ref:`bedGraph <bedgraph_input>` files::
 
     # From baits and tumor/normal BAMs
     cnvkit.py batch *Tumor.bam --normal *Normal.bam \
@@ -35,7 +34,8 @@ Run the CNVkit pipeline on one or more BAM files::
     # Reusing a reference for additional samples
     cnvkit.py batch *Tumor.bam -r Reference.cnn -d results/
 
-    # Reusing targets and antitargets to build a new reference, but no analysis
+    # Building a new reference, but no analysis. The targets are divided into bins
+    # again; the given antitargets are used as they are
     cnvkit.py batch -n *Normal.bam --output-reference new_reference.cnn \
         -t my_targets.bed -a my_antitargets.bed \
         -f hg38.fasta -g data/access-5k-mappable.hg38.bed
@@ -49,7 +49,9 @@ Run the CNVkit pipeline on one or more BAM files::
 With the ``-p`` option, process each of the BAM files in parallel, as separate
 subprocesses. The status messages logged to the console will be somewhat
 disorderly, but the pipeline will take advantage of multiple CPU cores to
-complete sooner.
+complete sooner::
+
+    cnvkit.py batch *.bam -r my_reference.cnn -p 8
 
 A BAM file may appear in both the tumor/test set and the ``--normal`` set. This
 supports a self-reference quality-control workflow, in which presumed-normal
@@ -57,17 +59,15 @@ samples are analyzed against a pooled reference built from themselves to identif
 noisy or aberrant samples. When a sample is supplied in both roles, its target
 and antitarget coverage are computed once, during reference construction, and
 reused for the per-sample analysis rather than recomputed. Supplying two distinct
-files that share a sample name (the filename without its extension) remains an
+files that share a sample name (the filename without its extension) is an
 error, since their per-sample outputs would overwrite each other.
 
-::
+For hybrid capture with normal samples, and with the accessible regions given by ``--access``, the pipeline executed by the ``batch`` command is equivalent to::
 
-    cnvkit.py batch *.bam -r my_reference.cnn -p 8
-
-The pipeline executed by the ``batch`` command is equivalent to::
-
-    cnvkit.py access hg38.fa -o access.hg38.bed
-    cnvkit.py autobin *.bam -t baits.bed -g access.hg38.bed [--annotate data/refFlat_hg38.txt --short-names]
+    cnvkit.py autobin *Normal.bam -t baits.bed -g access.hg38.bed [--annotate data/refFlat_hg38.txt --short-names]
+    # Bin the off-target regions again, at the average size that autobin printed,
+    # for example 120000
+    cnvkit.py antitarget baits.target.bed -g access.hg38.bed --avg-size 120000 -o baits.antitarget.bed
 
     # For each sample...
     cnvkit.py coverage Sample.bam baits.target.bed -o Sample.targetcoverage.cnn
@@ -94,6 +94,9 @@ The pipeline executed by the ``batch`` command is equivalent to::
 Filenames with a ``.tmp`` suffix above stand for intermediate results that
 ``batch`` keeps in memory and never writes to disk.
 
+Without ``--access``, ``batch`` does not run :ref:`access` for a hybrid capture.
+It then places the off-target bins as :ref:`antitarget` does without that file.
+
 The listing reproduces the steps ``batch`` takes, but not necessarily its numbers
 to the last digit: ``batch`` hands full-precision values from one step to the
 next, while the files written here round to six significant digits. Since each
@@ -102,10 +105,9 @@ redraws the whole resample, so the confidence intervals differ slightly and a
 segment whose interval lies near zero can survive the ``ci`` filter in one and
 not the other.
 
-This is for hybrid capture protocols in which both on- and off-target reads can
-be used for copy number detection. To run alternative pipelines for targeted
-amplicon sequencing or whole genome sequencing, use the ``--method`` option with
-value ``amplicon`` or ``wgs``, respectively. The default is ``hybrid``.
+For targeted amplicon sequencing or whole-genome sequencing, use the ``--method``
+option with the value ``amplicon`` or ``wgs``, respectively (see :doc:`nonhybrid`).
+The default is ``hybrid``.
 
 The post-processing steps shown above always run, so each analyzed sample yields
 three segment files rather than one:
@@ -113,8 +115,8 @@ three segment files rather than one:
 - ``Sample.cns`` -- the segments inferred by :ref:`segment`, with a bootstrap
   confidence interval for each segment's log2 value.
 - ``Sample.call.cns`` -- segments with an integer copy number assigned in the
-  ``cn`` column (see :ref:`call`). Segments whose confidence interval overlaps
-  zero have been set to neutral and merged with their neighbors, so this file may
+  ``cn`` column (see :ref:`call`). Adjacent segments whose confidence intervals
+  overlap zero have been merged (see :ref:`filter_merge`), so this file may
   contain fewer segments than ``Sample.cns``.
 - ``Sample.bintest.cns`` -- the separate test for focal events affecting single
   target bins (see :ref:`bintest`).
@@ -133,20 +135,21 @@ shifted values, a segment lying near a cutoff can be called differently than its
 ``ci_hi`` is shifted by the same constant.
 
 ``batch`` calls copy number with the default method and cutoffs described
-under :ref:`call`, and exposes none of the options that would change them:
+under :ref:`call_methods`, and exposes none of the options that would change them:
 there is no way to select another calling method, custom
 ``-t``/``--thresholds``, ``--purity`` or ``--ploidy`` through ``batch``, whose
 own ``-m``/``--method`` selects the sequencing protocol rather than the calling
 method. Of ``call``'s options, only the sample's chromosomal sex
-(``-x``/``--sample-sex``) and the reference's chromosome X ploidy (``-y``) are
-passed through.
+(``-x``/``--sample-sex``), the reference's chromosome X ploidy (``-y``) and
+``--diploid-parx-genome`` are passed through.
 To call copy number with an estimated tumor purity, a different ploidy, or
-custom cutoffs, run ``call`` on the ``.cns`` file afterward::
+custom cutoffs, run ``call`` on the ``.call.cns`` file afterward::
 
-    cnvkit.py call Sample.cns --center median --purity 0.65 -o Sample.purity.call.cns
+    cnvkit.py call Sample.call.cns --purity 0.65 -o Sample.purity.call.cns
 
-Including ``--center median`` reproduces the re-centering that ``batch``
-performs; omitting it leaves the log2 values as segmented.
+The segments in that file are already merged and re-centered.
+To start from the segments as they were inferred, use ``Sample.cns`` instead.
+With ``--center median``, the shift can then differ from that of ``batch``, which merges segments before it calculates the center.
 
 See the rest of the commands below to learn about each of these steps and other
 functionality in CNVkit.
@@ -214,6 +217,10 @@ Bin size and resolution
 If you need higher resolution, you can select a smaller average size for your
 target and :ref:`antitarget` bins.
 
+Unless ``--target-avg-size`` is given, the :ref:`batch` command estimates the target bin size of a hybrid capture from the normal samples (see :ref:`autobin`).
+For amplicon sequencing, or with a flat reference, the default size applies.
+For whole-genome sequencing, see :ref:`wgs`.
+
 Exons in the human genome have an average size of about 200bp. The target bin
 size default of 267 is chosen so that splitting larger exons will produce bins
 with a minimum size of 200. Since bins that contain fewer reads result in a
@@ -261,17 +268,17 @@ name, the ``--annotate`` option can add or replace these labels.
 Gene annotation databases, e.g. RefSeq or Ensembl, are available in "flat"
 format from UCSC (e.g. `refFlat.txt for hg38
 <http://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/refFlat.txt.gz>`_).
-A pre-downloaded ``refFlat_hg38.txt`` is included in the CNVkit ``data/``
-directory.
+A pre-downloaded ``refFlat_hg38.txt`` is included in the ``data/`` directory of the
+CNVkit source repository.
 UCSC's ``refGene.txt.gz`` and GFF files work too; see :ref:`genepredformat` and
 :ref:`gffformat`.
 
 In other cases the region labels are a combination of human-readable gene names
 and database accession codes, separated by commas (e.g.
 "ref|BRAF,mRNA|AB529216,ens|ENST00000496384"). The ``--short-names`` option
-splits these accessions on commas, then chooses the single accession that covers
-in the maximum number of consecutive regions that share that accession, and
-applies it as the new label for those regions. (You may find it simpler to just
+splits these labels on commas and, for each run of consecutive regions that share an
+accession, applies the shortest shared accession as the new label, without its
+database prefix (e.g. "BRAF" for "ref|BRAF"). (You may find it simpler to just
 apply the refFlat annotations.)
 
 The targets do not need to be genes, but for convenience CNVkit's documentation
@@ -331,7 +338,7 @@ coordinates of the regions between them.
 Other known unmappable, variable, or poorly sequenced regions can be
 excluded with the ``-x``/``--exclude`` option.
 This option can be used more than once to exclude several BED files listing
-different sets of regions, and it accepts gzip-compressed BED files.
+different sets of regions.
 
 For the human genome, a curated list of such regions is the `ENCODE Blacklist
 <https://github.com/Boyle-Lab/Blacklist>`_ (`Amemiya et al. 2019
@@ -358,14 +365,16 @@ original DAC and Duke lists for hg19 remain available from `UCSC
 
 If there are many small excluded/inaccessible regions in the genome, then small,
 less-reliable antitarget bins would be squeezed into the remaining accessible
-regions.  The ``-s`` option ignores short regions that would otherwise be
-excluded, allowing larger antitarget bins to overlap them.
+regions. To avoid this, accessible regions separated by less than
+``-s``/``--min-gap-size`` bases (5000 by default) are joined, allowing larger
+antitarget bins to overlap the gap between them. This applies to the regions given
+with ``-x``, too: a region shorter than this size is not excluded.
 
 
 Precomputed access files
 ````````````````````````
 
-The ``data/`` directory of the CNVkit source distribution includes precomputed
+The ``data/`` directory of the CNVkit source repository includes precomputed
 access files for the human genome. They are not installed with the Python
 package.
 
@@ -376,8 +385,7 @@ package.
     be regenerated exactly.
 
 ``data/access-10kb.hg38.bed``
-    The hg38 file distributed since CNVkit 0.9.11, and shown in the examples of
-    earlier versions of this documentation. Accessible regions separated by
+    The hg38 file distributed since CNVkit 0.9.11. Accessible regions separated by
     less than 10 kb are joined, and about 72 Mb is excluded in addition to the
     assembly gaps, mostly in regions of low mappability. The source of those
     exclusions was not recorded, so this file cannot be regenerated; it is
@@ -406,7 +414,7 @@ another access file requires building a new reference.
 --------------
 
 Given a "target" BED file that lists the chromosomal coordinates of the tiled
-regions used for targeted resequencing, derive a BED file
+regions used for targeted resequencing, derive a BED file of
 off-target/"antitarget" regions.
 
 ::
@@ -417,15 +425,18 @@ Certain genomic regions cannot be mapped by short-read resequencing (see
 :ref:`access`); we can avoid them when calculating the antitarget locations by
 passing the locations of the accessible sequence regions with the ``-g`` or
 ``--access`` option. CNVkit will then compute "antitarget" bins only within the
-accessible genomic regions specified in the "access" file.
+accessible genomic regions specified in the "access" file. Without that option, the
+bins cover each targeted chromosome from 150 kb after its start to its last target.
 
-The :ref:`batch` command automatically runs :ref:`autobin` to estimate
+When normal samples of a hybrid capture are given, the :ref:`batch` command
+automatically runs :ref:`autobin` to estimate
 appropriate on- and off-target bin sizes from the normal sample BAM, CRAM, or
 :ref:`bedGraph <bedgraph_input>` files. A bedGraph does not record chromosome
 lengths, so for a hybrid capture the off-target bin size is estimated over the
 accessible regions given with ``--access``, or else over those that
 :ref:`access` finds in the ``--fasta`` reference genome; with neither, the
-default off-target bin size applies. You can override the computed sizes with
+default off-target bin size applies. The default sizes also apply with a flat
+reference. You can override the computed sizes with
 the ``--target-avg-size`` and ``--antitarget-avg-size`` options if needed.
 
 
@@ -434,19 +445,12 @@ Off-target bin size
 
 An appropriate off-target bin size is proportional to the level of on-target
 enrichment, such that roughly the same number of reads are mapped to on- and
-off-target bins on average. The :ref:`batch` command estimates these values
-automatically via :ref:`autobin`; you can also run ``autobin`` separately, or
-specify your own bin sizes with ``--antitarget-avg-size``.
-
-Average off-target coverage depths can also be obtained with the script
-CollectHsMetrics in the Picard suite (https://broadinstitute.github.io/picard/), or from
-the console output of the CNVkit :ref:`coverage` command when run on the target
-regions.
+off-target bins on average. The :ref:`autobin` command prints the average on- and
+off-target depths and the bin sizes estimated from them.
 
 .. note::
-    The generated off-target bins are given the label "Antitarget" in CNVkit
-    versions 0.9.0 and later. In earlier versions, the label "Background" was
-    used -- CNVkit will still accept this label for compatibility.
+    The generated off-target bins are given the label "Antitarget". CNVkit also
+    accepts the label "Background", which was used by versions before 0.9.0.
 
 
 .. _autobin:
@@ -458,7 +462,8 @@ Quickly estimate read counts or depths in a BAM, CRAM, or :ref:`bedGraph
 <bedgraph_input>` file to estimate reasonable on- and (if relevant) off-target
 bin sizes. If multiple files are given, use the file with median file size.
 
-Generates target and (if relevant) antitarget BED files, and prints a table of
+Generates target and antitarget BED files (the latter is empty for ``-m amplicon``
+and ``-m wgs``), and prints a table of
 estimated average read depths and recommended bin sizes on standard output.
 
 ::
@@ -504,11 +509,11 @@ calls. The ``--no-overlap`` option, available on both the :ref:`coverage` and
 (the same semantics as ``samtools depth -s``). It implies the ``--count``
 algorithm, since ``samtools bedcov`` has no equivalent overlap-aware mode, and
 that switch carries two further consequences: bases spanned by a read's
-deletion are no longer counted, and the per-read scan is slower than the
+deletion are not counted, and the per-read scan is slower than the
 samtools pileup, so ``-p``/``--processes`` is advisable on large inputs. Under
 :ref:`batch`, note that automatic bin sizing (:ref:`autobin`) still estimates
-depth from the pileup, so bins will be somewhat smaller than the requested
-average when mate overlap is substantial.
+depth with the overlapping bases counted twice, so when mate overlap is substantial,
+the bins hold fewer reads than intended.
 
 ::
 
@@ -524,7 +529,8 @@ either the :ref:`batch` or :ref:`coverage` commands).
 Bins without reads
 ``````````````````
 
-A bin that no read overlaps has no finite log2 depth. By default it is written
+A bin that no read overlaps has no finite log2 depth. By default
+(``--zero-coverage-floor fixed``) it is written
 with a depth of 0 and a placeholder log2 value of -20, far below any measured
 value, and the later commands treat it as described in :doc:`estimators`.
 
@@ -565,8 +571,6 @@ The option has these limits:
 - Sex inference from a segmented .cns file loses part of its chromosome Y
   check; see :doc:`sex`.
 
-The default, ``fixed``, keeps the placeholder.
-
 BAM file preparation
 ````````````````````
 
@@ -575,7 +579,7 @@ For best results, use an aligner such as `BWA-MEM
 of reads, and flag PCR
 duplicates with a program such as `SAMBLASTER
 <https://github.com/GregoryFaust/samblaster>`_, `SAMBAMBA
-<http://lomereiter.github.io/sambamba/>`_, or the MarkDuplicates script in
+<https://github.com/biod/sambamba>`_, or the MarkDuplicates script in
 `Picard tools <https://broadinstitute.github.io/picard/>`_, so that CNVkit will skip
 these reads when calculating read depth.
 
@@ -599,11 +603,10 @@ You will probably want to index the finished BAM file using `samtools
 beforehand, CNVkit will automatically do it for you.
 
 .. note::
-    **The BAM file must be sorted.** CNVkit will check that the first few reads
-    are sorted in positional order, and raise an error if they are not. However,
-    CNVkit might not notice if reads later in the file are unsorted; it will
-    just silently ignore the out-of-order reads and the coverages will be zero
-    after that point. So be safe, and sort your BAM file properly.
+    **The BAM file must be sorted by coordinate.** CNVkit checks the order of the
+    first 50 reads, and raises an error if they are not sorted. A file that becomes
+    unsorted further on cannot be indexed, so CNVkit stops with an error from
+    samtools instead.
 
 .. note::
     **If you've prebuilt the BAM index file (.bai), make sure its timestamp is
@@ -615,7 +618,7 @@ beforehand, CNVkit will automatically do it for you.
     will be mysteriously truncated to zero after a certain point.) *However,*
     if you copy a set of BAM files and their index files (.bai) together over
     a network, the smaller .bai files will typically finish downloading first,
-    and so their timestamp will be earlier than the corresponding BAM or FASTA
+    and so their timestamp will be earlier than that of the corresponding BAM
     file. CNVkit will then consider the index files to be out of date and will
     attempt to rebuild them. To prevent this, use the Unix command ``touch``
     to update the timestamp on the index files after all files have been
@@ -626,8 +629,8 @@ beforehand, CNVkit will automatically do it for you.
     index format cannot address chromosomes longer than about 537 Mb, which
     excludes some plant and amphibian
     genomes such as wheat, barley, and salamander. When CNVkit indexes such a
-    BAM it builds a CSI index (``.csi``) rather than BAI, and an existing
-    ``.csi`` file is detected and reused just like ``.bai``. No extra options
+    BAM it builds a CSI index (``.csi``) rather than BAI, and it reuses an existing
+    ``.csi`` file for these genomes. No extra options
     or manual indexing are required (equivalent to running ``samtools index
     -c`` yourself).
 
@@ -696,8 +699,7 @@ files, CNVkit builds a missing or outdated CRAM index (``.crai``) automatically.
     that the wrong FASTA file was given, even when no error follows.
 
 A CRAM file and a BAM file holding the same alignments yield identical coverage,
-in both the default and ``--count`` calculations, and CNVkit's test suite checks
-this on a fixture that includes duplicate-marked reads. Duplicate flags are
+in both the default and ``--count`` calculations. Duplicate flags are
 honored in CRAM input exactly as in BAM input (see the note on marking
 duplicates above), and since coverage does not depend on base quality scores,
 CRAM's lossy quality-score compression options do not affect it either.
@@ -755,11 +757,16 @@ Ideally, the control or "normal" samples used to build the reference should
 match the type of sample (e.g. FFPE-extracted or fresh DNA) and library
 preparation protocol or kit used for the test (e.g. tumor) samples.
 
+A normal sample that was captured with a different bait kit than the tumor sample cannot be used as its reference, even if it comes from the same patient, because the read depth at each bait depends on the kit.
+Treat such a tumor sample as one without a matched normal: use a pooled reference of normal samples captured with the same kit as the tumor, a pool of tumor samples with few CNVs (see :ref:`pooled_reference`), or a :ref:`flat reference <flat_reference>`.
+
 For :doc:`target amplicon or whole-genome sequencing <nonhybrid>` protocols, the
 "antitarget" BED and .cnn files can be omitted. Otherwise, ensure the filename
 prefixes are the same for each pair of ".targetcoverage.cnn" and
 ".antitargetcoverage.cnn" files (as it's done by default).
 
+
+.. _pooled_reference:
 
 Paired or pooled normals
 ````````````````````````
@@ -800,11 +807,14 @@ reference from a collection of tumor samples. You can use the ``scatter`` comman
 on the raw ``.cnn`` coverage files to help choose samples with relatively
 minimal and non-recurrent CNVs for use in the reference.
 
+.. _flat_reference:
+
 With no control samples
 ```````````````````````
 
-Alternatively, you can create a "flat" reference of neutral copy number (i.e.
-log2 0.0) for each probe from the target and antitarget interval files. This
+Alternatively, you can create a "flat" reference of the expected neutral copy number
+for each bin from the target and antitarget interval files. Its log2 values are 0 on
+the autosomes, -1 on chromosome Y, and 0 on chromosome X, or -1 with ``-y``. This
 still computes the GC content of each region if the reference genome is given.
 
 ::
@@ -838,7 +848,7 @@ each of the normal samples separately.
 
 The samples' median-centered, bias-corrected log2 read depth values are then combined
 to take the weighted average (Tukey's biweight location) and spread (Tukey's
-biweight midvariance) of the values at each on-- and off-target genomic bin
+biweight midvariance) of the values at each on- and off-target genomic bin
 among all samples.
 (For background on these statistical methods see `Lax (1985)
 <https://doi.org/10.1080/01621459.1985.10478177>`_ and `Randal (2008)
@@ -857,13 +867,14 @@ fraction of GC (proportion of "G" and "C" characters among all "A", "T", "G" and
 characters) and repeat-masked values (proportion of lowercased non-"N"
 characters in the sequence)
 are calculated and stored in the output "reference.cnn" file as columns "gc" and
-"rmask".
+"rmask". In a reference built from normal samples, "rmask" is filled only for the
+off-target bins, because the RepeatMasker correction applies only to them.
 For efficiency, the samtools FASTA index file (.fai) is used to locate the
 binned sequence regions in the FASTA file.
-If the GC or RepeatMasker bias corrections are skipped using the ``--no-gc`` or
-``--no-rmask`` options, then those columns are omitted from the output file; if
-both are skipped, then the genome FASTA file (if provided) is not examined at
-all.
+If the GC or RepeatMasker bias corrections of the normal samples are skipped using
+the ``--no-gc`` or ``--no-rmask`` options, then those columns are omitted from the
+output file; if both are skipped, then the genome FASTA file (if provided) is not
+examined at all.
 
 The result is a reference copy-number profile that can then be used to correct
 other individual samples.
@@ -905,25 +916,28 @@ a warning). If you constructed the reference but then called ``fix`` with a
 different set of bias correction flags, the biases could be over- or
 under-corrected in the test sample -- so use the options ``--no-gc``,
 ``--no-rmask`` and ``--no-edge`` consistently or not at all. The same holds for
-the option ``--smoothing-window-fraction``, which sets the width of the window
-that each correction smooths over; see :doc:`bias` for the default.
+the options ``--bias-smoother`` and ``--smoothing-window-fraction``, which set how
+each correction smooths over the bins; see :doc:`bias` for the defaults.
 
-CNVkit filters out bins failing certain predefined criteria: those where the
-reference log2 read depth is below a threshold (default -5), or the spread of read
-depths among all normal samples in the reference is above a threshold (default
-1.0).
+CNVkit removes the bins that meet any of these fixed conditions in the reference:
 
-A weight is assigned to each remaining bin depending on:
+- a log2 read depth below -5 or above 5;
+- a spread of log2 read depths among the normal samples above 1.0;
+- a read depth of 0;
+- a GC fraction below 0.3 or above 0.7, if the reference has a "gc" column (also
+  with ``fix --no-gc``).
+
+A weight between 0 and 1 is assigned to each remaining bin.
+It is an estimate of 1 minus the variance of the bin's log2 ratio, and depends on:
 
 1. The size of the bin;
-2. The deviation of the bin's log2 value in the reference from 0;
+2. The variability of the sample's bins, estimated separately for on- and off-target
+   bins;
 3. The "spread" of the bin in the reference.
 
-(The latter two only apply if at least one normal/control sample was used to
-build the reference.)
+The last applies only if at least one normal/control sample was used to build the reference, and then determines 90% of the bin's weight.
 
-Finally, the corrected on- and off-target bin-level copy ratios with associated
-weights are concatenated, sorted, and written to a .cnr file.
+Finally, the on- and off-target bins are combined, their log2 ratios are centered on the median of the per-chromosome medians of the autosomes (see :doc:`estimators`), and the result is written to a .cnr file.
 
 
 .. _segment:
@@ -935,8 +949,8 @@ Infer discrete copy number segments from the given coverage table::
 
     cnvkit.py segment Sample.cnr -o Sample.cns
 
-Segmentation runs independently on each chromosome arm, and can be parallelized
-with the ``-p`` option (except for the HMM methods), similar to ``batch``.
+The ``cbs``, ``haar`` and ``none`` methods segment each chromosome arm independently, and can process the arms in parallel with the ``-p`` option, similar to ``batch``.
+The HMM methods fit one model to the whole genome, in a single process.
 
 The option ``--threshold``/``-t`` adjusts the sensitivity of the segmentation
 method, and its meaning depends on the method:
@@ -947,8 +961,9 @@ method, and its meaning depends on the method:
   Default 1e-4.
 - ``hmm``, ``hmm-tumor``, ``hmm-germline``: the width, in bins, of the
   smoothing window applied to the log2 ratios before segmentation. The value is
-  truncated to an integer, which must be at least 2. By default the width is
-  estimated from the data.
+  truncated to an integer, which must be at least 2. Widths from 2 to 7 give
+  identical results, because the smoothing filter spans at least 7 bins. By default
+  the width is estimated from the data, and is usually far larger.
 - ``none``: not used.
 
 For ``cbs`` and ``haar``, a smaller value yields fewer, larger segments. When
@@ -981,10 +996,11 @@ that ``call --thresholds`` assigns to copy number states.
    To detect more, smaller segments, raise the threshold to 0.01 or more.
    Higher values also admit more breakpoints that reflect noise, and they make
    more of the segmentation depend on DNAcopy's random permutations. On the
-   47-arm exome fixture described under *Permutation significance* below, 16
-   different random seeds gave more than one segmentation for 1 arm at 1e-4 and
-   for 4 arms at 0.01. Trying more seeds can reveal more such arms, as the
-   note below reports for the default. At 0.05, CBS was also several times
+   47-arm exome fixture described under *Permutation significance* in the next
+   section, 16 different random seeds gave more than one segmentation for 1 arm at
+   1e-4 and
+   for 4 arms at 0.01. Trying more seeds can reveal more such arms, as that
+   note reports for the default. At 0.05, CBS was also several times
    slower on the three samples above.
 
 
@@ -995,7 +1011,7 @@ The following segmentation algorithms can be specified with the ``-m`` option:
 
 - ``cbs`` -- the default, circular binary segmentation (CBS). This method
   performed best in our benchmarking on mid-size target panels and exomes.
-  Requires the R package DNAcopy.
+  Requires R and the R package DNAcopy; no other method needs R.
 - ``haar`` -- a pure-Python implementation of `HaarSeg
   <https://doi.org/10.1093/bioinformatics/btn272>`_,
   a wavelet-based method. Very fast and dependency-free, making it a good
@@ -1014,20 +1030,14 @@ The following segmentation algorithms can be specified with the ``-m`` option:
   methods.
 
 
-The first method ``cbs`` uses R internally, and to use it you will need to have
-R and the R package dependencies installed (i.e. DNAcopy). If you
-installed CNVkit with ``conda`` as recommended, these should have been installed
-for you automatically. If you installed the R packages in a nonstandard or
+If you installed CNVkit with ``conda`` as recommended, R and DNAcopy should have been
+installed for you automatically. If you installed the R packages in a nonstandard or
 non-default location, you can specify the location of the right ``Rscript``
 executable you want to use with ``--rscript-path``.
 
-The HMM methods ``hmm``, ``hmm-tumor`` and ``hmm-germline`` use a pure
-numpy/scipy implementation with no additional dependencies. When a VCF file
-is provided (``-v``), BAF information is jointly modeled with log2 ratios.
-
 The ``hmm`` and ``hmm-tumor`` methods segment the sample with the purity and
 ploidy that score best in their grid search. The ``--purity-output`` option
-saves that grid search, best first, in the table format of the :ref:`purity`
+saves that grid search, best first, in the table format of the :ref:`purity <purity>`
 command, so that it can be passed to :ref:`call`::
 
     cnvkit.py segment Sample.cnr -m hmm-tumor -o Sample.cns --purity-output Sample.purity.tsv
@@ -1036,23 +1046,19 @@ command, so that it can be passed to :ref:`call`::
 With the other methods, including ``hmm-germline``, which assumes purity 1 and
 ploidy 2, ``--purity-output`` writes no file and logs a warning.
 
-The methods ``haar`` and ``none`` do not have any additional dependencies beyond
-the basic CNVkit installation.
-
 .. note::
    **Smoothing.** By default, ``cbs`` segments the log2 ratios directly, without
    any pre-smoothing. The ``--smooth-cbs`` option enables an additional smoothing
    pass before CBS (via DNAcopy's ``smooth.CNA``), which can increase sensitivity
    on noisy data; it is opt-in and applies only to the ``cbs`` method.
 
-   A separate Savitzky-Golay smoother draws the grey trend line in :ref:`scatter`
-   plots and is used internally by the ``hmm`` methods. (The ``haar`` method
-   segments the raw log2 ratios directly; HaarSeg does its own noise modeling,
-   and pre-smoothing its input deflated the noise estimate and caused
-   over-segmentation.) When that smoother produces a value slightly outside the
-   input range it logs a ``Smoothing overshot ...`` message. This is
-   informational only and does not affect ``cbs`` or ``haar`` segmentation, so
-   seeing it after a ``scatter`` plot or an ``hmm`` run is expected.
+   A separate Savitzky-Golay smoother draws the trend line of ``scatter --trend``
+   (see :ref:`scatter`), is applied to the log2 ratios by the ``hmm`` methods, and
+   provides the rolling average for ``--drop-outliers`` with every method. When it
+   produces a value slightly outside the input range, it logs a ``Smoothing
+   overshot ...`` message, which is informational only. (The ``haar`` method
+   segments the unsmoothed log2 ratios, because HaarSeg estimates the noise from
+   them.)
 
 .. note::
    **Permutation significance.** CBS tests each candidate breakpoint against a
@@ -1076,26 +1082,25 @@ Bin filtering
 `````````````
 
 Bins with a weight of 0 are dropped before segmentation. If the input file has
-no "weight" column, all bins are weighted equally, and the "weight" of a segment
-is the number of input bins it covers, including any that are dropped by the
-filters below.
+no "weight" column, all bins are weighted equally, each counting as 1.
 Additional filters:
 
-- ``--drop-low-coverage`` -- drop bins with a read depth of 0 or very close to
-  0, i.e. a log2 value suggesting the same. Typically used with tumor samples;
-  see :doc:`tumor` for exceptions.
+- ``--drop-low-coverage`` -- drop bins with a read depth of 0, or a log2 value below
+  -15. Typically used with tumor samples; see :doc:`tumor` for the reasons and
+  exceptions, and :doc:`germline` for samples where it should not be used.
   Without this option, such bins are segmented as though their placeholder
-  log2 values (below -15) were measurements, which lowers the means of the
+  log2 values were measurements, which lowers the means of the
   segments containing them and fragments haar segmentation. When at least 1%
   of autosomal bins are affected, the ``segment`` command logs a warning that
   also estimates the resulting downward shift in segment means where it is
-  appreciable. The usual cause is bins too small for the sequencing depth, as
-  in shallow whole-genome sequencing; recomputing coverage with larger bins
-  (see :ref:`autobin`) avoids it without discarding data, whereas this option
-  also removes genuine homozygous deletions (see :doc:`germline`).
-  :doc:`estimators` describes how each command treats these bins.
-- ``--drop-outliers`` -- drop bins with log2 value too far from a rolling
-  average, taking local variability into account. Applied by default.
+  appreciable. See :doc:`estimators` for how each command treats these bins, and for
+  why larger bins are often the better remedy.
+- ``--drop-outliers FACTOR`` -- drop bins whose log2 value is further from a rolling
+  average than FACTOR times the 95th percentile of such distances in the surrounding
+  window. Applied by default with a factor of 10; ``--drop-outliers 0`` disables it.
+
+The "probes" column of a segment counts the bins that remain after these filters, and its "log2" value is calculated from them.
+The "weight", "depth" and "gene" columns are calculated from all input bins within the segment, including those dropped.
 
 
 SNP allele frequencies
@@ -1121,7 +1126,9 @@ How the BAF is incorporated depends on the method:
   (catching copy-neutral LOH) without the cost of the HMM.
 - ``cbs``, ``none``: after segmenting log2 ratios, a second pass
   re-segments the SNP allele frequencies within each log2-ratio-based segment
-  (a 2-state HMM on the mirrored BAF).
+  that has more than 50 heterozygous SNPs (a 2-state HMM on the mirrored BAF). The
+  parts of a segment that is split keep its log2 value, and their "probes" column
+  counts SNPs.
 
 See also :doc:`calling` for suggestions on how to interpret and post-process the
 resulting segments.
@@ -1135,9 +1142,10 @@ resulting segments.
 Given segmented log2 ratio estimates (.cns), derive each segment's absolute
 integer copy number using either:
 
-- A list of threshold log2 values for each copy number state (``-m threshold``),
-  or rescaling -  for a given known tumor cell fraction and normal ploidy, then
-  simple rounding to the nearest integer copy number (``-m clonal``).
+- a list of threshold log2 values, one for each copy number state
+  (``-m threshold``, the default); or
+- rounding to the nearest integer copy number, after rescaling for the tumor cell
+  fraction and ploidy if these are given (``-m clonal``).
 
 ::
 
@@ -1153,15 +1161,13 @@ way with the :ref:`scatter`, :ref:`heatmap` and :ref:`diagram` commands.
 To get these copy number values in another format, e.g. BED or VCF, see the
 :ref:`export` command.
 
-With a VCF file of SNVs (``-v``/``--vcf``), the b-allele frequencies of SNPs in
-the tumor sample are extracted and averaged for each segment::
+With a VCF file of SNVs (``-v``/``--vcf``), the output also has each segment's
+b-allele frequency and its major and minor allele-specific copy numbers (see
+:ref:`call_alleles`)::
 
     cnvkit.py call Sample.cns -y -v Sample.vcf -o Sample.call.cns
 
-The segment b-allele frequencies are also used to calculate major and minor
-allele-specific integer copy numbers (see below).
-
-Alternatively, the ``-m none`` option performs rescaling, re-centering, and
+The ``-m none`` option performs rescaling, re-centering, and
 extracting b-allele frequencies from a VCF (if requested), but does not add a
 "cn" column or allele copy numbers::
 
@@ -1171,63 +1177,8 @@ extracting b-allele frequencies from a VCF (if requested), but does not add a
 Transformations
 ```````````````
 
-If there is a known level of normal-cell DNA contamination in the analyzed tumor
-sample (see the page on :doc:`tumor heterogeneity <heterogeneity>`), you can
-opt to rescale the log2 copy ratio estimates in your .cnr or .cns file to remove
-the impact of this contamination, so the resulting log2 ratio values in the file
-match what would be observed in a completely pure tumor sample.
-
-With the ``--purity`` option, log2 ratios are rescaled to the value that would
-be seen in a completely pure, uncontaminated sample.  The observed log2 ratios in
-the input .cns file are treated as a mix of some fraction of tumor cells
-(specified by ``--purity``), possibly with altered copy number, and a remainder
-of normal cells with neutral copy number (specified by ``--ploidy`` for
-autosomes; by default, diploid autosomes, haploid Y or X/Y depending on
-reference sex).  This equation is rearranged to find the absolute copy number
-of the tumor cells alone, rounded to the nearest integer.
-
-The ``--ploidy`` value is that of the organism's normal cells, and the log2
-ratios are taken to be relative to it in the tumor cells as well: whole-genome
-duplication of the tumor is not modeled. The exception is ``--purity-file``,
-which reads a purity and a tumor ploidy that were estimated together, for example
-by the :ref:`purity` command. The normal cells then still have the copy number
-given by ``--ploidy``, but a log2 ratio of 0 corresponds to the tumor ploidy in
-the tumor cells. Versions of CNVkit before 0.9.15 used the ploidy in this file
-for the normal cells, too, and so could miscall the copy numbers of tumors with a
-ploidy other than 2.
-
-The expected and observed ploidy of the :doc:`sex chromosomes <sex>` (X and Y)
-is different, so if the option ``-y`` / ``--male-reference`` /
-``--haploid-x-reference`` was used when constructing the :ref:`reference`,
-it's important to specify use the same option here.
-The sample sex can be specified if known, otherwise it will be guessed
-from the average log2 ratio of chromosome X. (See also: :doc:`sex`)
-
-..  The calculation of new log2 values for the sex chromosomes depends on the
-..  chromosomal sex of the sample and whether a male reference was used, while
-..  for autosomes the specified ploidy (default 2, diploid) is used. For example,
-..  with tumor purity of 60% and a male reference, letting CNVkit guess the sample's
-..  chromosomal sex::
-
-..      cnvkit.py call -m none Sample.cns --purity 0.6 -y -o Sample.rescaled.cns
-
-..  This can be done before or after segmentation, using a .cnr or .cns file; the
-..  resulting .cns file should be essentially the same.
-
-When a VCF file containing SNV calls for the same tumor sample (and optionally a
-matched normal) is given using the ``-v``/``--vcf`` option, the b-allele
-frequencies (BAFs) of the heterozygous, non-somatic SNVs falling within each
-segment are mirrored, averaged, and listed in the output .cns file as an
-additional "baf" column (using the same logic as ``export nexus-ogt``).
-If ``--purity`` was specified, then the BAF values are also rescaled to
-estimate pure-tumor BAFs (clamped to [0, 1]), and are missing where the tumor has
-zero copies.
-The VCF must contain heterozygous germline SNVs; pass ``-i``/``--sample-id``
-and ``-n``/``--normal-id`` to name the pair, which overrides any PEDIGREE
-header. See
-:doc:`baf` for the math, VCF preparation requirements, and troubleshooting.
-
-The ``call`` command can also optionally re-center the log2 values, though
+**Centering.**
+The ``call`` command can optionally re-center the log2 values, before any other step, though
 this will typically not be needed since the .cnr files are automatically
 median-centered by the :ref:`fix` command when normalizing to a reference and
 correcting biases. However, if the analyzed genome is highly aneuploid and
@@ -1243,13 +1194,29 @@ the averages and intervals added by :ref:`segmetrics` (``mean``, ``median``,
 ``mode``, ``ci_lo``, ``ci_hi``, ``pi_lo``, ``pi_hi``) are shifted together with
 log2, before any ``--filter`` is applied. A ``p_ttest`` column is not
 recalculated, and still refers to the log2 values before the shift.
+:ref:`batch`, in contrast, applies its ``ci`` filter before it re-centers the log2
+values.
 
-Versions of CNVkit before 0.9.15 shifted only the log2 column, both in ``call``
-and in the ``Sample.call.cns`` file of :ref:`batch`, so the intervals did not
-correspond to the log2 values. In ``call``, ``--filter ci`` therefore tested the
-intervals from before the shift. The ``ci`` filter of ``batch`` is applied before
-the log2 values are re-centered, in all versions.
+**Purity and ploidy.**
+If the fraction of tumor cells in the sample is known (see the page on :doc:`tumor heterogeneity <heterogeneity>`), the ``--purity`` option rescales the log2 ratios to the values expected in a completely pure tumor sample.
+Each observed log2 ratio is treated as a mixture of tumor cells, in the fraction given by ``--purity``, and normal cells with the neutral copy number: ``--ploidy`` on the autosomes, and on chromosomes X and Y the number that follows from the sample's sex.
+Solving for the copy number of the tumor cells gives the rescaled log2 ratio, which is written to the output and used for calling.
+A copy number below 0, which can result for a deeply deleted segment in a sample of low purity, is replaced by 0.
 
+The ``--ploidy`` value is that of the organism's normal cells, and the log2
+ratios are taken to be relative to it in the tumor cells as well: whole-genome
+duplication of the tumor is not modeled. The exception is ``--purity-file``,
+which reads a purity and a tumor ploidy that were estimated together, for example
+by the :ref:`purity <purity>` command. The normal cells then still have the copy number
+given by ``--ploidy``, but a log2 ratio of 0 corresponds to the tumor ploidy in
+the tumor cells.
+
+**Sex chromosomes.**
+If the option ``-y`` / ``--male-reference`` / ``--haploid-x-reference`` was used when constructing the :ref:`reference`, specify the same option here, because it changes the log2 ratio that is expected of a neutral chromosome X.
+The sample sex can be given with ``-x``/``--sample-sex``; otherwise it is inferred from the coverage of chromosomes X and Y relative to the autosomes (see :doc:`sex`).
+
+
+.. _call_methods:
 
 Calling methods
 ```````````````
@@ -1269,6 +1236,25 @@ and adjusting for the tumor cell fraction or purity directly. However, if
 ``--purity`` is specified, then the log2 values will still be rescaled before
 applying the copy number thresholds.
 
+The thresholds map to integer copy numbers in order, starting from zero:
+log2 ratios up to the first threshold value are assigned a copy number 0, log2
+ratios between the first and second threshold values get copy number 1, and so
+on. The default thresholds are:
+
+=====================================   ===========
+If log2 value is up to                  Copy number
+-------------------------------------   -----------
+-1.1                                    0
+-0.25                                   1
+0.2                                     2
+0.7                                     3
+...                                     ...
+=====================================   ===========
+
+Above the last threshold, the log2 ratio is converted to absolute scale as for a
+pure sample and rounded up, so in a diploid genome, a log2 ratio just above 0.7 is
+called as 4 copies.
+
 The default threshold values are for diploid genomes: they apply if ``--ploidy``
 (or the tumor ploidy in the ``--purity-file``) is between 1.9 and 2.1. At any other
 ploidy, if ``-t``/``--thresholds`` is not given, each segment is assigned the
@@ -1276,8 +1262,7 @@ nearest integer copy number, as by the "clonal" method. Without rescaling for
 purity, a single-copy change in e.g. a tetraploid genome is then only called if it
 is present in more than half of the cells. Thresholds given with ``-t`` are used as
 they are at any ploidy, so they need to be calculated for the ploidy, as shown at
-the end of this section. Versions of CNVkit before 0.9.15 used the diploid default
-thresholds at every ploidy, and so called a log2 ratio of 0 as 2 copies.
+the end of this section.
 
 The default threshold values are reasonably "safe" for a tumor sample with
 purity of at least 30%.
@@ -1312,36 +1297,12 @@ The outer cutoffs are thus not calibrated for a pure sample -- in a fully pure
 tumor those two states would fall at negative infinity and +1.0, far beyond the
 cutoffs -- but they do demand more evidence than the inner cutoffs, so an
 extreme copy number is assigned only where the log2 ratio clearly supports it.
-For germline samples, the ``-t`` values shown below (or ``-m clonal``) may yield
-more precise calls.
 
-.. i.e. tumor samples of high enough quality to pass other QC measures typically
-   used in clinical labs (e.g. tumor cellularity estimated >50% by a pathologist).
-.. A log2 threshold of +/- 0.2 is commonly used for array CGH data in similar contexts.
+For a germline or otherwise homogeneous sample, tighter inner cutoffs, as in ``-t=-1.1,-0.4,0.3,0.7``, or ``-m clonal`` may yield more precise calls.
+These inner cutoffs are close to the diploid midpoints derived at the end of this section.
 
-The thresholds map to integer copy numbers in order, starting from zero:
-log2 ratios up to the first threshold value are assigned a copy number 0, log2
-ratios between the first and second threshold values get copy number 1, and so
-on. The example below keeps the safe outer cutoffs (-1.1 and +0.7) but uses
-tighter inner cutoffs (-0.4 and +0.3, close to the diploid midpoints derived at
-the end of this section) in place of the tumor-safe defaults of -0.25 and +0.2 --
-the kind of adjustment that suits a germline or otherwise homogeneous sample:
-
-=====================================   ===========
-If log2 value is up to                  Copy number
--------------------------------------   -----------
--1.1                                    0
--0.4                                    1
-0.3                                     2
-0.7                                     3
-...                                     ...
-=====================================   ===========
-
-Above the last threshold, the log2 ratio is converted to absolute scale as for a
-pure sample and rounded up, so in a diploid genome, a log2 ratio just above 0.7 is
-called as 4 copies.
-
-These copy numbers are for chromosomes that have the full ``--ploidy`` in the
+**Chromosomes X and Y.**
+The copy numbers above are for chromosomes that have the full ``--ploidy`` in the
 reference, except chromosome X in a male sample, which is described below. On
 chromosome Y, and on chromosome X with a haploid X reference (``-y``), the reference
 has half as many copies. With the default thresholds, log2 ratios up to -0.25 are
@@ -1349,9 +1310,7 @@ called as 0 copies there, and those up to 0.7 as 1 copy. Above the last threshol
 the copy number is rounded to the nearest integer, not up: 2 copies are expected at
 a log2 ratio of 1, and are called up to 1.32. This includes the two copies of X in a
 female sample. A gain of chromosome X in a female sample with many normal cells can
-therefore be missed with ``-y``; rescaling for ``--purity`` avoids this. Versions of
-CNVkit before 0.9.15 rounded up here, too, and so called a neutral X in a female
-sample as 3 copies if its log2 ratio was slightly above 1.
+therefore be missed with ``-y``; rescaling for ``--purity`` avoids this.
 
 Chromosome X in a male sample is called in the same way with either reference type.
 With a diploid X reference, 1 is added to its log2 ratios before the thresholds are
@@ -1359,13 +1318,10 @@ applied, also those given with ``-t``, because its single copy is expected at a 
 ratio of -1. With the default thresholds, original log2 ratios up to -1.25 are thus
 called as 0 copies, those up to -0.3 as 1 copy, and those up to 0.32 as 2 copies.
 The "log2" column does not change. PAR1 and PAR2 are called like autosomes instead
-if ``--diploid-parx-genome`` is given. The sample sex can be given with
-``-x``/``--sample-sex`` if CNVkit does not infer it correctly. With a diploid X
-reference, versions of CNVkit before 0.9.15 did not consider the sample sex here,
-and so called a neutral X in a male sample as 0 copies if its log2 ratio was -1.1 or
-below.
+if ``--diploid-parx-genome`` is given.
 
-For homogeneous samples of known ploidy, you can calculate cutoffs from scratch
+**Calculating cutoffs.**
+For homogeneous samples of known ploidy, you can calculate cutoffs
 by log-transforming the integer copy number values of interest, plus .5 (for
 rounding), divided by the ploidy. For a diploid genome::
 
@@ -1379,54 +1335,51 @@ Or, in R::
     > log2( (0:4 + .5) / 2)
     [1] -2.0000000 -0.4150375  0.3219281  0.8073549  1.1699250
 
-For arbitrary purity and ploidy::
+For normal and tumor cells of the same ploidy, the purity can be included in the cutoffs, which are then applied to log2 ratios that have not been rescaled.
+Do not combine such cutoffs with ``--purity``, which would correct for the purity twice::
 
     > purity = 0.6
     > ploidy = 4
     > log2( (1 - purity) + purity * (0:6 + .5) / ploidy )
     [1] -1.0740006 -0.6780719 -0.3677318 -0.1124747  0.1043367  0.2927817  0.4594316
 
+
+.. _call_alleles:
+
 Allele frequencies and counts
 `````````````````````````````
 
-If a VCF file is given using the ``-v``/``--vcf`` option, then for each segment
-containing SNVs in the VCF, an average b-allele frequency (BAF) within that
-segment is calculated and output in the "baf" column, and the number of
-heterozygous SNVs it is based on in the "nbaf" column. Allele-specific integer
-copy number values are inferred from the total copy number and BAF and
-output in columns "cn1" and "cn2"; allelic imbalance and LOH are apparent
-when these values differ. See :doc:`baf` for the math, VCF preparation
-requirements, and troubleshooting.
+If a VCF file with SNV calls for the same sample, and optionally a matched normal, is given with the ``-v``/``--vcf`` option, the b-allele frequencies (BAFs) of the heterozygous, non-somatic SNVs within each segment are mirrored to the same side of 0.5.
+Their median is written to the "baf" column, and the number of SNVs it is based on to the "nbaf" column.
+If the log2 ratios are rescaled for purity, the BAF is also rescaled, to estimate its value in pure tumor cells (clamped to [0, 1]); it is missing where the tumor has zero copies.
 
-Filtering segments
-``````````````````
+Allele-specific integer copy numbers are inferred from the total copy number and the BAF, and written to the "cn1" and "cn2" columns.
+A difference between the two indicates allelic imbalance, and a "cn2" of 0 with a "cn1" above 0 indicates loss of heterozygosity.
 
-*New in version 0.8.0.*
+The VCF must contain heterozygous germline SNVs.
+See :doc:`baf` for the calculation, VCF preparation requirements, naming the tumor and normal samples, and troubleshooting.
 
-Finally, segments can be filtered according to several criteria, which may be
-combined:
 
-- Integer copy number (``cn``), merging adjacent with the same called value.
-- Keeping only high-level amplifications (5 copies or more) and homozygous
-  deletions (0 copies) (``ampdel``).
-- Confidence interval overlapping zero (``ci``).
-- Standard error of the mean (``sem``), a parametric estimate of confidence
-  intervals which behaves *similarly*.
+Filtering and merging segments
+``````````````````````````````
 
-In each case, adjacent segments with the same value according to the given
-criteria are merged together and the column values are recalculated appropriately.
-For example, "probes" and "nbaf" are summed, while "log2" and "baf" are averaged,
-weighted by the segments' weights. If the file has no "weight" column, as in the
-output of :ref:`import-seg`, the segments are weighted by "probes" instead. If
-that column is missing, too, they are weighted equally, and the output gains a
-"probes" column that counts the merged segments, not bins. The average "baf"
-leaves out segments without a value, and mirrors the other values to the same side
-of 0.5, since 0.1 and 0.9 indicate the same allelic imbalance. Segments on
-different chromosomes or with different allele-specific copy number values will
-not be merged, even if the total copy number is the same. A segment without
-heterozygous SNPs has no allele-specific copy numbers. It is merged with its
-neighbors where their values agree, or where only one neighbor has values. Between
-neighbors whose values differ, it remains a separate segment.
+The option ``--filter`` merges or drops segments, and ``--merge`` merges adjacent segments, according to their confidence intervals, copy numbers or log2 values.
+See :ref:`filter_merge` for each choice, the order in which they are applied, and how the columns of merged segments are recalculated.
+
+
+Files from earlier versions
+```````````````````````````
+
+Versions of CNVkit before 0.9.15 differ from the description above, and running ``call`` again on the segmented .cns file, with the same options, corrects their output:
+
+- With ``--purity-file``, the ploidy in the file was also used for the normal cells, so the copy numbers of tumors with a ploidy other than 2 could be wrong.
+- ``--center`` and ``--center-at``, and the re-centering in :ref:`batch`, shifted only the "log2" column, so the averages and intervals from :ref:`segmetrics` did not correspond to it, and ``--filter ci`` tested the intervals from before the shift.
+- The default thresholds for diploid genomes were used at every ploidy, so a log2 ratio of 0 was called as 2 copies.
+- With ``-y``, a neutral chromosome X in a female sample was called as 3 copies if its log2 ratio was slightly above 1.
+- With a diploid X reference, the threshold method did not consider the sample sex, so a neutral chromosome X in a male sample was called as 0 copies if its log2 ratio was -1.1 or below.
+- The "nbaf" column also counted SNPs without a known allele frequency, and the counts of merged segments were averaged instead of added.
+
+Three further differences are described where they apply: the rescaling of BAF for purity (:ref:`baf-rescaling`), VCF files without heterozygous variants (:ref:`baf-troubleshooting`), and ``--diploid-parx-genome`` (:doc:`sex`).
 
 
 .. _bintest:
@@ -1434,31 +1387,24 @@ neighbors whose values differ, it remains a separate segment.
 ``bintest``
 -----------
 
-*New in version 0.9.7*
+Call focal copy number changes at the level of single bins.
 
-``bintest`` subcommand replaced additional script ``cnv_ztest.py``, aiming to
-call focal bin-level CNVs.
+::
 
-Each bin in a .cnr file is tested individually for non-neutral copy number.
-Specifically, we calculate the probability of a bin's log2 value versus a normal
-distribution with a mean of 0 and standard deviation back-calculated from bin
-weight, so the .cnr file must have a "weight" column. Bin p-values are eventually
-corrected for multiple hypothesis testing by the Benjamini-Hochberg method.
-Bins whose weight, log2 value or segment mean is missing, or whose weight is above
-1, are skipped with a warning and do not count as tests.
+    cnvkit.py bintest Sample.cnr -s Sample.cns -o Sample.bintest.cns
 
-Output is another .cnr with an additional column "p_bintest" holding each bin's
-p-value. Rows that are not significant, i.e. whose p-value is above the
-threshold set by ``--alpha``/``-a``, are dropped.
+Each bin in a .cnr file is tested individually for a difference from its surroundings.
+The bin's log2 value is first expressed relative to the segment that contains it, or, without ``-s``, relative to the median of its chromosome.
+This difference is tested against a normal distribution with a mean of 0 and a standard deviation calculated from the bin's weight, so the .cnr file must have a "weight" column.
+The p-values are corrected for multiple hypothesis testing by the Benjamini-Hochberg method.
+Bins whose weight, log2 value or segment mean is missing, or whose weight is above 1, are skipped with a warning and do not count as tests.
 
-The :ref:`batch` command runs this step automatically on target bins only,
-equivalent to the ``-t``/``--target`` option here, writing ``Sample.bintest.cns``
-alongside its other outputs.
+The output lists the bins whose corrected p-value is below ``--alpha``/``-a`` (default 0.005), in the .cnr format.
+Its "log2" column holds the difference described above, not the input value.
+The columns "probes", which is always 1, and "p_bintest", the corrected p-value, are added.
+
+The :ref:`batch` command runs this step automatically, with its ``ci``-filtered segments as ``-s`` and on target bins only (the ``-t``/``--target`` option), writing ``Sample.bintest.cns``.
 
 .. note::
-    If ``bintest`` is run with ``-s file.cns``, it will try to find additional
-    bin-level alterations, considering alterations present in "file.cns" to be
-    the baseline. In other words, when the .cns file is given, comparisons are
-    made in relation to the segment to which the bin belongs, and otherwise to
-    the whole chromosome. This can lead to (apparently) unexpected log2 values,
-    especially on regions undergoing a CNV.
+    With ``-s``, only differences from the segment are reported.
+    A bin inside an altered segment can therefore be listed with a log2 value of the opposite sign to the alteration, and bins that no segment covers are not tested.
