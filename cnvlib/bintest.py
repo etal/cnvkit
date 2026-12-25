@@ -25,8 +25,9 @@ def do_bintest(
 ) -> CopyNumArray:
     """Get a probability for each bin based on its Z-score.
 
-    Adds a column with p-values to the input .cnr. With `segments`, the Z-score is
-    relative to the enclosing segment's mean, otherwise it is relative to 0.
+    Adds a column with p-values to the input .cnr, and replaces each log2 value by
+    its difference from the baseline that is tested: the enclosing segment's mean
+    with `segments`, otherwise the chromosome's median.
 
     Bin p-values are corrected for multiple hypothesis testing by the
     Benjamini-Hochberg method. Bins whose weight, log2 value or segment mean is
@@ -38,8 +39,8 @@ def do_bintest(
     cnarr : CopyNumArray
         Bin-level copy number ratios.
     segments : CopyNumArray, optional
-        Segmented copy number data to use as baseline. If provided, Z-scores
-        are calculated relative to segment means.
+        Segmented copy number data to use as baseline, instead of the median of
+        each chromosome.
     alpha : float, optional
         Significance threshold for filtering bins. Default is 0.005.
     target_only : bool, optional

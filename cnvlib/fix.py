@@ -551,12 +551,10 @@ def apply_weights(
     Weights are derived from:
 
     - Each bin's size
-    - Sample's genome-wide average (on/off-target) coverage depth
     - Sample's genome-wide observed (on/off-target) bin variances
 
     And with a pooled reference:
 
-    - Each bin's coverage depth in the reference
     - The "spread" column of the reference (approx. stdev)
 
     These estimates of variance assume the number of aligned reads per bin
