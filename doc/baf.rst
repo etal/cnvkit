@@ -33,6 +33,7 @@ Use SNP b-allele frequencies from a VCF in these commands:
 
 - :ref:`segment`
 - :ref:`call`
+- :ref:`purity <purity>`
 - :ref:`scatter`
 - :ref:`export` ``nexus-ogt`` and ``theta``
 
@@ -52,7 +53,7 @@ analysis depends on. The clearest setup is:
 - Germline SNVs are kept in the file (do not strip them out). For MuTect,
   this typically means keeping the ``REJECT`` records.
 - Somatic variants are flagged with the ``SOMATIC`` tag in the INFO column.
-  CNVkit will skip these by default.
+  CNVkit excludes these from the b-allele frequencies.
 - Structural variants are ignored. A symbolic allele such as ``<DEL>`` covers
   the whole span its ``END`` or ``SVLEN`` declares, and its genotype records
   whether the rearrangement is present rather than an allelic balance at each
@@ -138,11 +139,11 @@ tumor and which is the normal. There are two ways:
 
 - **PEDIGREE header tag.** Add a PEDIGREE tag to the VCF header declaring the
   tumor sample(s) as ``Derived`` and the normal as ``Original``. CNVkit will
-  detect this automatically.
+  detect this automatically. In the absence of this tag, it uses the sample names
+  that MuTect and Mutect2 record in their own header lines.
 - **Command-line options.** Pass ``-i``/``--sample-id`` to identify the tumor
   sample and ``-n``/``--normal-id`` to identify the matched normal. These
-  options are accepted by the :ref:`call`, :ref:`scatter`, :ref:`segment`,
-  :ref:`export` ``theta``, and :ref:`export` ``nexus-ogt`` commands.
+  options are accepted by all of the commands listed above.
 
 The command-line options take precedence. A PEDIGREE tag records how the file
 was made, which is not always how it is being analyzed, so naming a sample
@@ -185,7 +186,7 @@ tumor-only VCF should be restricted to common SNP sites (:ref:`baf-vcf-prep`).
 BAF rescaling for purity
 ------------------------
 
-When ``cnvkit call --purity P`` is run with a VCF, the per-segment observed
+When ``cnvkit.py call --purity P`` is run with a VCF, the per-segment observed
 BAF is rescaled to estimate the BAF of pure tumor cells. The model assumes
 the observed BAF is a mixture of tumor and normal contributions, each in
 proportion to the DNA it adds to the segment. Tumor cells with :math:`n` copies
@@ -243,14 +244,14 @@ The :ref:`call` command pairs the rescaled BAF with the integer total copy
 number to split each segment into its two allelic copy numbers, output as
 columns ``cn1`` (major) and ``cn2`` (minor) in the ``.cns`` file. The
 calculation follows `PSCBS <https://doi.org/10.1093/bioinformatics/btr329>`_:
-the total copy number is multiplied by the upper-half BAF and rounded to the
-nearest integer, with the constraint :math:`\text{cn1} \geq \text{cn2}` and
-:math:`\text{cn1} + \text{cn2} = \text{cn}`.
+the total copy number (with ``-m clonal``, its value before rounding) is multiplied
+by the upper-half BAF and rounded to the nearest integer, with the constraint
+:math:`\text{cn1} \geq \text{cn2}` and :math:`\text{cn1} + \text{cn2} = \text{cn}`.
 
 Allelic imbalance, including copy-number-neutral loss of heterozygosity
 (LOH), is apparent when ``cn1`` and ``cn2`` differ. Specifically:
 
-- ``cn1 == cn2``: balanced segment (e.g. ``2/2`` for diploid neutral, ``3/3``
+- ``cn1 == cn2``: balanced segment (e.g. ``1/1`` for diploid neutral, ``3/3``
   for a balanced 6-copy gain).
 - ``cn1 != cn2``: allelic imbalance (e.g. ``2/1`` for a single-copy gain).
 - ``cn2 == 0`` with ``cn > 0``: complete loss of heterozygosity for that
@@ -260,7 +261,8 @@ Allelic imbalance, including copy-number-neutral loss of heterozygosity
 The ``nbaf`` column is the number of heterozygous SNPs that the segment's BAF is
 based on. If the segment had no overlapping heterozygous SNPs with a known allele
 frequency, ``nbaf`` is 0 and the ``baf``, ``cn1``, and ``cn2`` columns are written
-as missing values (NaN). With ``--purity``, ``baf`` is also missing where the tumor
+as missing values (NaN), except that a segment with zero copies has zero copies of
+each allele. With a ``--purity`` below 1, ``baf`` is also missing where the tumor
 has zero copies, whether or not there are SNPs.
 
 
@@ -271,12 +273,10 @@ Troubleshooting
 
 The two most common BAF problems are summarized below.
 
-Negative or out-of-range BAF in ``.cns`` output
+Tumor BAF outside [0, 1] after purity rescaling
 ```````````````````````````````````````````````
 
-Symptom: ``cnvkit call --purity`` produces a ``.cns`` file with ``baf``
-values outside [0, 1] (older CNVkit versions), or you see a log message
-like::
+Symptom: ``cnvkit.py call --purity`` logs a warning like::
 
     WARNING: 17 segment(s) had tumor BAF outside [0, 1] after purity
     rescaling (purity=0.37); values clamped. The purity estimate may be
@@ -301,6 +301,9 @@ This means observed BAFs were too far from 0.5 for the rescaling model
 Out-of-range values are clamped to [0, 1] on output, but the underlying
 input issue should be investigated.
 
+Versions of CNVkit before 0.9.14 wrote these values without clamping them, so a ``.cns`` file from such a version can hold ``baf`` values below 0 or above 1.
+Run :ref:`call` again on the segmented ``.cns`` file, with the same VCF and purity, to correct it.
+
 "No heterozygous variants" or "Median allele frequency far from 0.5"
 ````````````````````````````````````````````````````````````````````
 
@@ -320,9 +323,10 @@ identification.
 When no variant is heterozygous, the VCF says nothing about allelic balance.
 :ref:`call` then writes ``baf``, ``cn1`` and ``cn2`` as missing values for every
 segment (except that a segment with zero copies has zero copies of each allele),
-and :ref:`segment` and :ref:`purity` use the log2 ratios alone. Earlier releases
-used the allele frequencies of the homozygous variants instead, which are near 0
-or 1, and so reported loss of heterozygosity in most segments containing SNPs.
+and :ref:`segment` and :ref:`purity <purity>` use the log2 ratios alone. Versions of
+CNVkit before 0.9.15 used the allele frequencies of the homozygous variants instead,
+which are near 0 or 1, and so reported loss of heterozygosity in most segments
+containing SNPs.
 
 Three kinds of VCF can be affected although the sample has informative SNPs:
 
@@ -340,32 +344,32 @@ Three kinds of VCF can be affected although the sample has informative SNPs:
   allele counts in ``AD``; CNVkit infers the genotypes from those, as with
   ``-z``.)
 
-``baf`` is 0 across (nearly) every segment
-``````````````````````````````````````````
+``baf`` is missing in (nearly) every segment
+````````````````````````````````````````````
 
-Symptom: the ``.cns`` output has ``baf`` of exactly 0 in most or all
-segments, even though the VCF clearly contains heterozygous SNPs (the load
-log reports many records "kept heterozygous").
+Symptom: the ``.cns`` output has no ``baf`` value in most or all
+segments, although the VCF contains heterozygous SNPs (the log
+reports that many heterozygous records were kept).
 
 Cause: CNVkit derives each SNP's allele frequency from per-sample
 allele-*count* FORMAT fields, not from the genotype alone. It reads, in order
 of preference, ``AD`` (GATK, VarScan2), ``CLCAD2`` (Qiagen CLC), ``AO`` with
-``RO`` (FreeBayes), Strelka's per-base tier counts (``AU``/``CU``/``GU``/``TU``),
+``DP`` (FreeBayes), Strelka's per-base tier counts (``AU``/``CU``/``GU``/``TU``),
 or -- for an unpaired VCF with no per-sample genotypes -- the INFO ``AF``
 field. If a record has a genotype (``GT``) but *none* of these count fields,
 its allele frequency is unknown.
 
-Such sites are now treated as missing (NaN) rather than as a 0% alt-allele
-frequency, so they are excluded from the per-segment BAF instead of pinning it
-to 0. (Previously the unknown frequency was coerced to 0, which kept the het
-site and forced its mirrored BAF to 0; see issue #407.) If *all* het SNPs in a
+Such sites are excluded from the per-segment BAF. If all heterozygous SNPs in a
 segment lack counts, that segment's ``baf`` is written as missing (NaN). When
 no heterozygous SNP in the file has a known allele frequency, a warning at load
 time says so (``None of the N heterozygous variants has a known allele
 frequency``), and every segment's ``baf`` is missing. The ``haar`` and ``hmm``
 segmentation methods, which use the read counts, also ignore these sites.
 
-The fix is to call variants with a tool that emits allele depths, or re-run the
-caller so that one of the fields above is present. For example, VarScan2 emits
-``AD``/``RD`` and VarDict/FreeBayes emit ``AD``/``AF``; a ``GT``-only VCF does
+The remedy is to call variants with a tool that emits allele depths, or re-run the
+caller so that one of the fields above is present; a ``GT``-only VCF does
 not carry enough information for BAF.
+
+Versions of CNVkit before 0.9.14 read an unknown allele frequency as 0, so these
+segments have a ``baf`` of 0 in their output. Run :ref:`call` again on the segmented
+``.cns`` file, with the same VCF, to correct it.
