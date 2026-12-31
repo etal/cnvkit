@@ -2054,3 +2054,260 @@ class VerifySampleSexHetConfirmerTests(unittest.TestCase):
             variants=varr,
         )
         self.assertTrue(is_female)
+
+
+def _interval_segments(chromosomes, log2, low, high, filt="ci"):
+    """Segments with the given intervals, in the columns that `filt` reads.
+
+    For 'sem', the interval is symmetric around log2, and `high` sets its width.
+    """
+    segments = _mixture_segments(chromosomes, log2)
+    if filt == "sem":
+        segments["sem"] = (np.asarray(high, dtype=float) - segments["log2"]) / 1.96
+    else:
+        segments["ci_lo"] = np.asarray(low, dtype=float)
+        segments["ci_hi"] = np.asarray(high, dtype=float)
+    return segments
+
+
+class TestCallNeutralIntervals:
+    """The 'ci' and 'sem' filters call segments as copy-neutral by their intervals."""
+
+    @pytest.mark.parametrize("filt", ["ci", "sem"])
+    @pytest.mark.parametrize("method", ["threshold", "clonal"])
+    def test_sets_copies_and_keeps_log2(self, filt, method):
+        """Only cn changes, and only if the interval includes 0, also at its bound."""
+        log2 = [-0.6, 1.0, 0.6, -0.6, 0.6]
+        segments = _interval_segments(
+            "chr1", log2, [-1.3, 0.9, 0, -0.7, 0.5], [0.1, 1.1, 1.2, -0.5, 0.7], filt
+        )
+        plain = call.do_call(segments, method=method)
+        assert plain["cn"].tolist() == [1, 4, 3, 1, 3]
+        result = call.do_call(segments, method=method, filters=[filt])
+        assert result["cn"].tolist() == [2, 4, 2, 1, 3]
+        assert result["log2"].tolist() == log2
+
+    def test_overrides_explicit_thresholds(self):
+        segments = _interval_segments("chr1", [-0.3], [-0.5], [0.1])
+        result = call.do_call(segments, thresholds=(-1, -0.2, 0.2), filters=["ci"])
+        assert result["cn"].tolist() == [2]
+
+    @pytest.mark.parametrize(
+        ("chrom", "is_female", "is_haploid_x", "center", "neutral"),
+        [
+            ("chrX", True, False, 0, 2),
+            ("chrX", True, True, 1, 2),
+            ("chrX", False, False, -1, 1),
+            ("chrX", False, True, 0, 1),
+            ("chrY", False, False, 0, 1),
+        ],
+    )
+    def test_sex_chromosomes(self, chrom, is_female, is_haploid_x, center, neutral):
+        """X and Y are compared with their own neutral log2 ratio, not with 0.
+
+        For example, a male's gain of X with a diploid X reference is at log2 = 0.
+        """
+        segments = _interval_segments(
+            ["chr1", chrom, "chr2", chrom],
+            [0, center + 0.5, 0, center + 1],
+            [-0.1, center - 0.1, -0.1, center + 0.9],
+            [0.1, center + 0.9, 0.1, center + 1.1],
+        )
+        kwargs = {"is_sample_female": is_female, "is_haploid_x_reference": is_haploid_x}
+        result = call.do_call(segments, filters=["ci"], **kwargs)
+        assert result["cn"].tolist() == [2, neutral, 2, 2 * neutral]
+
+    @pytest.mark.parametrize("filt", ["ci", "sem", "cn"])
+    @pytest.mark.parametrize(
+        ("is_female", "is_haploid_x", "log2", "copies"),
+        [
+            (False, False, [0, -1, -1], [2, 1]),
+            (False, True, [0, 0, 0], [2, 1]),
+            (True, True, [0, 1, 1], [2, 2]),
+        ],
+    )
+    def test_pseudoautosomal_region_is_separate(
+        self, filt, is_female, is_haploid_x, log2, copies
+    ):
+        """PAR1 is not merged with the rest of X, if their neutral values differ."""
+        log2 = np.array(log2)
+        segments = _interval_segments("chrX", log2, log2 - 0.1, log2 + 0.1, filt)
+        segments["start"] = [10_001, 2_781_479, 6_000_000]
+        segments["end"] = [2_781_479, 6_000_000, 150_000_000]
+        result = call.do_call(
+            segments,
+            filters=[filt],
+            is_sample_female=is_female,
+            is_haploid_x_reference=is_haploid_x,
+            diploid_parx_genome="grch38",
+        )
+        if filt == "cn" and is_female:
+            # Both have 2 copies, which is neutral throughout
+            copies = copies[:1]
+        assert result["cn"].tolist() == copies
+        if len(copies) == 2:
+            assert result["probes"].tolist() == [10, 20]
+            np.testing.assert_allclose(result["log2"], log2[:2])
+
+    def test_absent_chromosome_is_not_forced(self):
+        """A female has no neutral copy number of Y to assign."""
+        segments = _interval_segments(["chr1", "chrY"], [0, 0], [-1] * 2, [1] * 2)
+        kwargs = {"is_sample_female": True}
+        plain = call.do_call(segments, **kwargs)
+        result = call.do_call(segments, filters=["ci"], **kwargs)
+        assert result["cn"].tolist() == plain["cn"].tolist()
+
+    @pytest.mark.parametrize("filt", ["ci", "sem"])
+    @pytest.mark.parametrize("method", ["threshold", "clonal", "none"])
+    @pytest.mark.parametrize(
+        ("log2", "options"),
+        [
+            (-4, {}),
+            # 0 copies in the tumor cells, but not by the unscaled log2 ratio
+            (-0.95, {"purity": 0.5}),
+            (-3, {"ploidy": 3}),
+        ],
+    )
+    def test_deep_deletion_is_not_merged(self, filt, method, log2, options):
+        """Averaging a deletion with its neutral neighbors would hide it."""
+        segments = _interval_segments(
+            "chr1", [0, 0, log2, 0, 0], [-1, -1, -9, -1, -1], [1, 1, 0.1, 1, 1], filt
+        )
+        result = call.do_call(segments, method=method, filters=[filt], **options)
+        assert result["probes"].tolist() == [20, 10, 20]
+        ploidy = options.get("ploidy", 2)
+        if method == "none":
+            assert "cn" not in result
+        else:
+            assert result["cn"].tolist() == [ploidy, 0, ploidy]
+
+    def test_deep_deletion_by_explicit_threshold(self):
+        """The given cutoffs decide which segments are not merged."""
+        segments = _interval_segments("chr1", [0, -0.6], [-1, -1.5], [1, 0.1])
+        for method in ("threshold", "none"):
+            merged = call.do_call(segments, method=method, filters=["ci"])
+            assert len(merged) == 1
+            kept = call.do_call(
+                segments, method=method, filters=["ci"], thresholds=(-0.5, -0.2, 0.2)
+            )
+            assert len(kept) == 2
+
+    def test_deep_deletion_by_method(self):
+        """A segment that only another method calls as 0 copies is merged."""
+        segments = _interval_segments("chr1", [0, -1.5], [-1, -3], [1, 0.1])
+        for method, copies in (("threshold", [2, 0]), ("clonal", [2])):
+            result = call.do_call(segments, method=method, filters=["ci"])
+            assert result["cn"].tolist() == copies
+
+    @pytest.mark.parametrize("shift", [-0.08, 0, 0.08])
+    def test_deep_deletion_survives_recentering(self, shift):
+        """The filter is applied before and after centering, as in batch."""
+        log2 = np.array([0, -1.6, 0, 0, 0]) + shift
+        low = np.array([-0.1, -3.2, -0.1, -0.1, -0.1]) + shift
+        high = np.array([0.1, 0.05, 0.1, 0.1, 0.1]) + shift
+        chroms = ["chr1", "chr1", "chr1", "chr2", "chr3"]
+        segments = _interval_segments(chroms, log2, low, high)
+        filtered = call.do_call(segments, method="none", filters=["ci"])
+        filtered.center_all("median")
+        result = call.do_call(filtered, filters=["ci"])
+        assert result["cn"].tolist() == [2, 0, 2, 2, 2]
+
+    @pytest.mark.parametrize("filt", ["ci", "sem"])
+    def test_missing_interval_is_no_evidence(self, filt):
+        """Without an interval, a segment is neither merged nor called neutral."""
+        nan = np.nan
+        segments = _interval_segments(
+            "chr1",
+            [0, -0.6, 0, -20, 0],
+            [-1, nan, -1, nan, -1],
+            [1, nan, 1, nan, 1],
+            filt,
+        )
+        result = call.do_call(segments, filters=[filt])
+        assert result["cn"].tolist() == [2, 1, 2, 0, 2]
+        assert result["log2"].tolist() == [0, -0.6, 0, -20, 0]
+
+    @pytest.mark.parametrize("method", ["threshold", "clonal"])
+    def test_tumor_ploidy(self, method):
+        """The neutral copy number is that of the tumor cells, as an integer."""
+        segments = _interval_segments("chr1", [-0.5, 0.6], [-1, 0.5], [0.1, 0.7])
+        kwargs = {"purity": 0.5, "tumor_ploidy": 3.4, "method": method}
+        assert call.do_call(segments, **kwargs)["cn"].iat[0] == 2
+        result = call.do_call(segments, filters=["ci"], **kwargs)
+        assert result["cn"].iat[0] == 3
+        assert result["cn"].iat[1] > 3
+
+    @pytest.mark.parametrize("filt", ["ci", "sem"])
+    @pytest.mark.parametrize("purity", [None, 0.4])
+    @pytest.mark.parametrize("method", ["threshold", "none"])
+    def test_keeps_loss_of_heterozygosity_separate(self, filt, purity, method):
+        """Copy-neutral segments with and without both alleles are not merged."""
+        segments = _interval_segments("chr1", [0, 0, 0, 0], [-0.1] * 4, [0.1] * 4, filt)
+        tumor_share = purity or 1
+        loh = 0.5 + 0.45 * tumor_share
+        variants = _snp_per_segment(segments, [0.5, 0.52, loh, 1 - loh])
+        result = call.do_call(
+            segments, variants, method=method, purity=purity, filters=[filt]
+        )
+        assert result["probes"].tolist() == [20, 20]
+        np.testing.assert_allclose(abs(result["baf"] - 0.5), [0.01, 0.45], atol=0.02)
+        if method != "none":
+            assert result["cn1"].tolist() == [1, 2]
+            assert result["cn2"].tolist() == [1, 0]
+
+    def test_loss_of_heterozygosity_from_earlier_call(self):
+        """Allele frequencies in the segments count, too, without a VCF."""
+        segments = _interval_segments("chr1", [0, 0], [-0.1] * 2, [0.1] * 2)
+        segments["baf"] = [0.5, 0.95]
+        result = call.do_call(segments, filters=["ci"])
+        assert result["cn1"].tolist() == [1, 2]
+
+    def test_segment_without_snps_is_merged(self):
+        segments = _interval_segments("chr1", [0, 0, 0], [-0.1] * 3, [0.1] * 3)
+        variants = _snp_per_segment(segments, [0.5, np.nan, 0.5])
+        result = call.do_call(segments, variants, filters=["ci"])
+        assert result["probes"].tolist() == [30]
+
+    def test_allele_frequency_rescaled_with_neutral_copies(self):
+        """The BAF is unmixed with the copy number that is called."""
+        purity = 0.5
+        segments = _interval_segments("chr1", [-0.3], [-0.7], [0.1])
+        variants = _snp_per_segment(segments, [0.7])
+        result = call.do_call(segments, variants, purity=purity, filters=["ci"])
+        assert result["cn"].tolist() == [2]
+        # With equal copies, the tumor's share of the DNA is the purity
+        np.testing.assert_allclose(result["baf"], [0.9])
+        assert result["cn1"].tolist() == [2]
+
+    def test_allele_copies_split_the_rounded_neutral(self):
+        segments = _interval_segments("chr1", [-0.5], [-1], [0.1])
+        variants = _snp_per_segment(segments, [0.75])
+        result = call.do_call(segments, variants, tumor_ploidy=3.4, filters=["ci"])
+        assert result["cn1"].tolist() == [2]
+        assert result["cn2"].tolist() == [1]
+
+    def test_either_interval_is_sufficient(self):
+        segments = _interval_segments("chr1", [0.6], [0], [1.2])
+        segments["sem"] = 0.1
+        result = call.do_call(segments, filters=["ci", "sem"])
+        assert result["cn"].tolist() == [2]
+
+    def test_ampdel_drops_uncertain_amplification(self):
+        segments = _interval_segments("chr1", [2, 2], [-0.1, 1.5], [3, 2.5])
+        result = call.do_call(segments, filters=["ci", "ampdel"])
+        assert result["ci_lo"].tolist() == [1.5]
+
+    def test_no_copy_number_without_method(self):
+        segments = _interval_segments("chr1", [-0.6], [-1.3], [0.1])
+        result = call.do_call(segments, method="none", filters=["ci"])
+        assert "cn" not in result
+
+    @pytest.mark.parametrize("filt", ["ci", "sem"])
+    @pytest.mark.parametrize("n_rows", [0, 1])
+    @pytest.mark.parametrize("purity", [None, 0.5])
+    def test_empty_and_single(self, filt, n_rows, purity):
+        segments = _interval_segments(["chr1"], [-0.3], [-0.7], [0.1], filt)
+        segments = segments[np.arange(1) < n_rows]
+        variants = _snp_per_segment(_mixture_segments(["chr1"], [0]), [0.5])
+        result = call.do_call(segments, variants, purity=purity, filters=[filt])
+        assert result["cn"].tolist() == [2] * n_rows

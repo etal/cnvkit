@@ -64,8 +64,8 @@ One statistic at all of these sites means that a threshold has the same meaning
 at each of them: the value of a gene and the value of the segment covering it
 are the same quantity, computed over different sets of bins. The confidence
 interval that :ref:`segmetrics` and :ref:`genemetrics` report with ``--ci``,
-and that ``call --filter ci`` compares with zero, is a bootstrap interval for
-this weighted mean.
+and that ``call --filter ci`` compares with the neutral log2 ratio, is a bootstrap
+interval for this weighted mean.
 
 **A value that summarizes a heterogeneous set, which has no single true value,
 is a robust estimator.** This applies to:

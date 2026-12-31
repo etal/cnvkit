@@ -333,6 +333,34 @@ class BatchTests(unittest.TestCase):
             do_cluster=False,
         )
 
+    def test_batch_calls_centered_intervals(self):
+        """Sample.call.cns agrees with its own intervals and with the bins.
+
+        Centering moves the intervals, so those of the first filtering step do not
+        show which segments are neutral. Merging segments again must not average
+        the p-values of the parts.
+        """
+        cnarr = cnvlib.read("formats/amplicon.cnr")
+        with (
+            tempfile.TemporaryDirectory() as tmp_dir,
+            mock.patch.object(batch.coverage, "do_coverage", return_value=cnarr),
+            mock.patch.object(batch.fix, "do_fix", return_value=cnarr),
+        ):
+            # Only the reference is read; the BED files are used by do_coverage
+            bed = "formats/amplicon.bed"
+            self._run_sample(
+                ("formats/amplicon.cnr", bed, bed), tmp_dir, "amplicon", "haar"
+            )
+            calls = cnvlib.read(os.path.join(tmp_dir, "na12878-chrM-Y-trunc.call.cns"))
+        calls = calls.autosomes()
+        is_neutral = ((calls["ci_lo"] <= 0) & (calls["ci_hi"] >= 0)).to_numpy()
+        self.assertGreater(is_neutral.sum(), 1)
+        self.assertLessEqual(set(calls["cn"][is_neutral]), {0, 2})
+        same_chrom = calls["chromosome"].to_numpy()[1:] == calls["chromosome"][:-1]
+        self.assertFalse((is_neutral[1:] & is_neutral[:-1] & same_chrom).any())
+        retested = segmetrics.do_segmetrics(cnarr, calls, location_stats=["p_ttest"])
+        np.testing.assert_allclose(calls["p_ttest"], retested["p_ttest"], rtol=1e-4)
+
     def test_batch_wgs_segments_with_hmm_methods(self):
         """``batch -m wgs`` completes with every HMM segmentation method.
 

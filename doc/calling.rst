@@ -51,10 +51,10 @@ The :ref:`call` command provides two mechanisms for reducing the number of segme
 
 **Filtering** (``--filter``) merges or drops segments that do not support a copy number change:
 
-- ``--filter ci``: Merge adjacent segments whose confidence intervals (from
-  :ref:`segmetrics` ``--ci``) overlap zero. The merged segment takes the weighted
-  mean of their log2 ratios. Segments whose interval lies entirely above or below
-  zero are preserved individually.
+- ``--filter ci``: Call a segment as copy-neutral if its confidence interval (from
+  :ref:`segmetrics` ``--ci``) includes the neutral log2 ratio, and merge adjacent
+  segments with such intervals. Segments whose interval lies entirely above or below
+  the neutral log2 ratio are preserved individually.
 - ``--filter sem``: Like ``ci``, but constructs a 95% confidence interval from the
   standard error of the mean (from :ref:`segmetrics` ``--sem``).
 - ``--filter cn``: After copy number calling, merge adjacent segments that have
@@ -64,8 +64,27 @@ The :ref:`call` command provides two mechanisms for reducing the number of segme
 - ``--filter ampdel``: Keep only segments with 5 copies or more, or with 0 copies,
   and drop all others, including single-copy gains and losses.
 
-The ``ci`` and ``sem`` filters do not set any log2 ratio to zero.
-A segment whose interval overlaps zero, but that has no such neighbor to merge with, keeps its log2 ratio, and can still be called as a gain or loss.
+The ``ci`` and ``sem`` filters state that a segment is neutral in the "cn" column, and in "cn1" and "cn2" if these are present, but do not set its log2 ratio to a neutral value.
+Outputs that use the log2 ratio, such as SEG files and heatmaps, therefore still show the measured value.
+The rules are:
+
+- The neutral log2 ratio is 0 on the autosomes.
+  On chromosome X, it depends on the sex of the sample and the reference; see the table in :doc:`sex`.
+  On chromosome Y, it is 0 in a male sample; in a female sample, these filters do not apply to chromosome Y.
+  If ``--diploid-parx-genome`` is given, it is 0 in the pseudoautosomal regions of X, and the filters do not apply to those of Y.
+  Segments whose neutral log2 ratios or neutral copy numbers differ are not merged.
+- The neutral copy number is assigned regardless of the calling method, and of any cutoffs given with ``-t``.
+- A segment that the calling method assigns 0 copies remains at 0 copies and is not merged, however wide its interval, so that a focal homozygous deletion is not dismissed.
+- A segment without an interval is called by its log2 ratio, and is not merged.
+  This applies to ``sem`` for segments of a single bin, which have no standard error.
+- With ``-m none``, segments are only merged.
+  Those that the default method would assign 0 copies, with the same ploidy, purity and cutoffs, are not merged.
+- An interval that does not include the neutral log2 ratio has no effect on the call.
+  The segment can still be called as neutral by its log2 ratio.
+
+The wider the interval, the more segments are called as neutral, including some that have a true copy number change.
+This matters most in samples of low purity, where the log2 ratios of single-copy changes are close to 0.
+A segment of few bins also has a wide interval if its bins disagree.
 
 **Merging** (``--merge``) addresses over-segmentation by combining adjacent
 segments that likely represent the same event:
@@ -89,15 +108,18 @@ With a VCF (``-v``), ``--filter cn``, ``--filter ampdel`` and ``--merge cn`` als
 A segment without heterozygous SNPs has no allele-specific copy numbers.
 These options merge it with its neighbors where their values agree, or where only one neighbor has values; between neighbors whose values differ, it remains a separate segment.
 
-The ``ci``, ``sem`` and ``bic`` options are applied before the VCF is used, so "baf", "nbaf" and the allele-specific copy numbers are calculated from all heterozygous SNPs in the merged segment.
-These options can therefore merge a segment with copy-neutral loss of heterozygosity into a neighbor without it.
+The ``ci``, ``sem`` and ``bic`` options are applied before copy number calling, so "baf", "nbaf" and the allele-specific copy numbers are calculated from all heterozygous SNPs in the merged segment.
+The ``ci`` and ``sem`` filters do not merge two segments if their allele frequencies would give them different allele-specific copy numbers at the neutral copy number, i.e. in a diploid genome, if only one of them has lost heterozygosity.
+The ``bic`` merge considers neither allele frequencies nor copy numbers.
+Even in combination with ``ci`` or ``sem``, it can merge a segment with copy-neutral loss of heterozygosity into a neighbor without it, or a segment with 0 copies into a neighbor with more.
 
 Filters and merges can be combined. The order of operations is:
 
 1. Re-centering (``--center``, ``--center-at``)
-2. Filters that use the log2 ratios (``ci``, ``sem``)
+2. Merging by the intervals (``ci``, ``sem``)
 3. The merge that uses the log2 ratios (``bic``)
-4. Rescaling for purity, and copy number calling (threshold/clonal)
+4. Rescaling for purity, and copy number calling (threshold/clonal), where the
+   intervals (``ci``, ``sem``) take precedence as described above
 5. Filters that use the copy number (``cn``, ``ampdel``)
 6. The merge that uses the copy number (``cn``)
 
@@ -105,7 +127,7 @@ The steps that use the copy number are not available with ``-m none``.
 
 Example usage::
 
-    # Merge segments whose intervals overlap zero, then apply the BIC merge
+    # Call and merge neutral segments by their intervals, and apply the BIC merge
     cnvkit.py segmetrics sample.cnr -s sample.cns --ci -o sample.segmetrics.cns
     cnvkit.py call sample.segmetrics.cns --filter ci --merge bic
 

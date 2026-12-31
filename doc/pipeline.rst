@@ -83,8 +83,8 @@ For hybrid capture with normal samples, and with the accessible regions given by
     # Post-processing for each tumor sample...
     cnvkit.py segmetrics Sample.cnr -s Sample.segment.cns.tmp --ci --alpha 0.5 -o Sample.cns
     cnvkit.py call Sample.cns --method none --filter ci -o Sample.call.cns.tmp
-    cnvkit.py segmetrics Sample.cnr -s Sample.call.cns.tmp --t-test -o Sample.segmetrics.cns.tmp
-    cnvkit.py call Sample.segmetrics.cns.tmp --center median -o Sample.call.cns
+    cnvkit.py call Sample.call.cns.tmp --center median --filter ci -o Sample.centered.cns.tmp
+    cnvkit.py segmetrics Sample.cnr -s Sample.centered.cns.tmp --t-test -o Sample.call.cns
     cnvkit.py bintest Sample.cnr -s Sample.call.cns.tmp --target -o Sample.bintest.cns
 
     # Optionally, with --scatter and --diagram
@@ -101,9 +101,9 @@ The listing reproduces the steps ``batch`` takes, but not necessarily its number
 to the last digit: ``batch`` hands full-precision values from one step to the
 next, while the files written here round to six significant digits. Since each
 segment's bootstrap is seeded from its own values, a difference that small
-redraws the whole resample, so the confidence intervals differ slightly and a
-segment whose interval lies near zero can survive the ``ci`` filter in one and
-not the other.
+redraws the whole resample, so the confidence intervals differ slightly, and if a
+bound lies near the neutral log2 ratio, the ``ci`` filter can treat the segment as
+neutral in one and not the other.
 
 For targeted amplicon sequencing or whole-genome sequencing, use the ``--method``
 option with the value ``amplicon`` or ``wgs``, respectively (see :doc:`nonhybrid`).
@@ -115,9 +115,11 @@ three segment files rather than one:
 - ``Sample.cns`` -- the segments inferred by :ref:`segment`, with a bootstrap
   confidence interval for each segment's log2 value.
 - ``Sample.call.cns`` -- segments with an integer copy number assigned in the
-  ``cn`` column (see :ref:`call`). Adjacent segments whose confidence intervals
-  overlap zero have been merged (see :ref:`filter_merge`), so this file may
-  contain fewer segments than ``Sample.cns``.
+  ``cn`` column (see :ref:`call`). Except where they are called as 0 copies,
+  segments whose confidence interval includes the neutral log2 ratio have been
+  called as copy-neutral, and merged where they are adjacent (see
+  :ref:`filter_merge`), so this file may contain fewer segments than
+  ``Sample.cns``.
 - ``Sample.bintest.cns`` -- the separate test for focal events affecting single
   target bins (see :ref:`bintest`).
 
@@ -148,8 +150,10 @@ custom cutoffs, run ``call`` on the ``.call.cns`` file afterward::
     cnvkit.py call Sample.call.cns --purity 0.65 -o Sample.purity.call.cns
 
 The segments in that file are already merged and re-centered.
+The copy numbers are assigned anew; add ``--filter ci`` to use the confidence intervals for this, as ``batch`` does.
 To start from the segments as they were inferred, use ``Sample.cns`` instead.
 With ``--center median``, the shift can then differ from that of ``batch``, which merges segments before it calculates the center.
+In a sample of low purity, starting from ``Sample.cns`` is preferable: ``batch`` does not merge segments that it would call as 0 copies, but judges this as for a pure sample, and the log2 ratio of a homozygous deletion may not reach the cutoff for 0 copies.
 
 See the rest of the commands below to learn about each of these steps and other
 functionality in CNVkit.
@@ -1194,8 +1198,8 @@ the averages and intervals added by :ref:`segmetrics` (``mean``, ``median``,
 ``mode``, ``ci_lo``, ``ci_hi``, ``pi_lo``, ``pi_hi``) are shifted together with
 log2, before any ``--filter`` is applied. A ``p_ttest`` column is not
 recalculated, and still refers to the log2 values before the shift.
-:ref:`batch`, in contrast, applies its ``ci`` filter before it re-centers the log2
-values.
+:ref:`batch`, in contrast, applies its ``ci`` filter both before and after it
+re-centers the log2 values.
 
 **Purity and ploidy.**
 If the fraction of tumor cells in the sample is known (see the page on :doc:`tumor heterogeneity <heterogeneity>`), the ``--purity`` option rescales the log2 ratios to the values expected in a completely pure tumor sample.
@@ -1364,6 +1368,7 @@ Filtering and merging segments
 ``````````````````````````````
 
 The option ``--filter`` merges or drops segments, and ``--merge`` merges adjacent segments, according to their confidence intervals, copy numbers or log2 values.
+The filters ``ci`` and ``sem`` also call segments as copy-neutral by their confidence intervals.
 See :ref:`filter_merge` for each choice, the order in which they are applied, and how the columns of merged segments are recalculated.
 
 
@@ -1378,6 +1383,8 @@ Versions of CNVkit before 0.9.15 differ from the description above, and running 
 - With ``-y``, a neutral chromosome X in a female sample was called as 3 copies if its log2 ratio was slightly above 1.
 - With a diploid X reference, the threshold method did not consider the sample sex, so a neutral chromosome X in a male sample was called as 0 copies if its log2 ratio was -1.1 or below.
 - The "nbaf" column also counted SNPs without a known allele frequency, and the counts of merged segments were averaged instead of added.
+- ``--filter ci`` and ``--filter sem``, and the final step of :ref:`batch`, called a segment as a gain or loss by its log2 ratio even if its interval included the neutral value. The two filters also compared the intervals with 0 on chromosome X, merged segments without an interval, and could merge a homozygous deletion or a segment with copy-neutral loss of heterozygosity into a neutral neighbor.
+- With ``--diploid-parx-genome``, the filters ``cn``, ``ci`` and ``sem`` could merge a pseudoautosomal region with the rest of chromosome X in a male sample, although their neutral copy numbers differ.
 
 Three further differences are described where they apply: the rescaling of BAF for purity (:ref:`baf-rescaling`), VCF files without heterozygous variants (:ref:`baf-troubleshooting`), and ``--diploid-parx-genome`` (:doc:`sex`).
 
