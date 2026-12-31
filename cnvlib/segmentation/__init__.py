@@ -455,10 +455,10 @@ def _do_segmentation(
 def drop_outliers(cnarr: CNA, width: int, factor: int) -> CNA:
     """Drop outlier bins with log2 ratios too far from the trend line.
 
-    Outliers are the log2 values `factor` times the 90th quantile of absolute
-    deviations from the rolling average, within a window of given `width`. The
-    90th quantile is about 1.97 standard deviations if the log2 values are
-    Gaussian, so this is similar to calling outliers `factor` * 1.97 standard
+    Outliers are the log2 values whose absolute deviation from the rolling average
+    exceeds `factor` times the 95th percentile of such deviations within a window of
+    given `width`. The 95th percentile is about 1.96 standard deviations if they are
+    Gaussian, so this is similar to calling outliers `factor` * 1.96 standard
     deviations from the rolling mean. For a window size of 50, the breakdown
     point is 2.5 outliers within a window, which is plenty robust for our needs.
     """

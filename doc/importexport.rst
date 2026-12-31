@@ -21,14 +21,18 @@ CNVkit version in your message so we can help you more efficiently.
 -----------------
 
 Convert Picard CollectHsMetrics (formerly CalculateHsMetrics) per-target coverage files
-(.tsv) to the CNVkit .cnn format::
+(tab-delimited text) to the CNVkit .cnn format::
 
-    cnvkit.py import-picard *.hsmetrics.targetcoverages.tsv *.hsmetrics.antitargetcoverages.csv
-    cnvkit.py import-picard picard-hsmetrics/ -d cnvkit-from-picard/
+    cnvkit.py import-picard *.targetcoverage.csv *.antitargetcoverage.csv
+    cnvkit.py import-picard picard-hsmetrics/*.csv -d cnvkit-from-picard/
+
+Each output file is named after its input file, with the extension
+``.antitargetcoverage.cnn`` if the input file name contains "antitarget", and
+``.targetcoverage.cnn`` otherwise.
 
 You can use `Picard tools <http://broadinstitute.github.io/picard/>`_ to perform
 the bin read depth and GC calculations that CNVkit normally performs with the
-:ref:`coverage` and :ref:`reference` commands, if need be.
+:ref:`coverage` and :ref:`reference` commands.
 
 Procedure:
 
@@ -46,9 +50,9 @@ Procedure:
 4. Use :ref:`import-picard` to convert all of the PER_TARGET_COVERAGE files to
    CNVkit's .cnn format.
 5. Use :ref:`reference` to build a CNVkit reference from those .cnn files. It
-   will retain the GC values Picard calculated; you don't need to provide the
-   reference genome sequence again to get GC (but you if you do, it will also
-   calculate the RepeatMaster fraction values)
+   will retain the GC values Picard calculated, so you don't need to provide the
+   reference genome sequence again to get GC. (If you do, it will also
+   calculate the RepeatMasker fraction values.)
 6. Use :ref:`batch` with the ``-r``/``--reference`` option to process the rest
    of your test samples.
 
@@ -59,7 +63,10 @@ Procedure:
 --------------
 
 Convert a file in the :ref:`segformat` format (e.g. the output of standard CBS
-or the GenePattern server) into one or more CNVkit .cns files.
+or the GenePattern server) into one or more CNVkit .cns files, one for each sample ID
+in the file::
+
+    cnvkit.py import-seg Samples.seg -d cnvkit-from-seg/
 
 The chromosomes in a SEG file may have been converted from chromosome names to
 integer IDs. Options in ``import-seg`` can help recover the original names.
@@ -70,6 +77,9 @@ integer IDs. Options in ``import-seg`` can help recover the original names.
 * To use an arbitrary mapping of indices to chromosome names, use a
   comma-separated "key:value" string. For example, the human convention would
   be: "-c 23:X,24:Y,25:M".
+
+If the segment means are base-10 logarithms, use ``--from-log10`` to convert them to
+log2.
 
 
 .. _import-theta:
@@ -84,6 +94,9 @@ representing subclones with integer absolute copy number in each segment.
 ::
 
     cnvkit.py import-theta Sample.cns Sample.BEST.results
+
+The output files are named ``Sample-1.cns``, ``Sample-2.cns``, and so on, and include
+only the autosomes.
 
 THetA2 has had no release since 2015; this wrapper is retained for established
 workflows. See the page on tumor :doc:`heterogeneity` for more guidance on
@@ -125,9 +138,9 @@ for different downstream consumers:
 
 ``variant``
     Emit only regions where the integer copy number differs from the
-    *sex-aware expected* copies (e.g. 1 on chrX/chrY in a male). This matches
-    the VCF output and is the right mode for downstream tools that want
-    biologically non-neutral regions only.
+    *sex-aware expected* copies (e.g. 1 on chrX/chrY in a male). These are the
+    segments that the VCF output reports as gains and losses, and this is the right
+    mode for downstream tools that want biologically non-neutral regions only.
 
 ``all``
     Emit every segment with no filtering.
@@ -143,7 +156,7 @@ The default BED format also specifies CNV regions to the FreeBayes variant
 caller via its ``--cnv-map`` option::
 
     # Show only CNV regions
-    cnvkit.py export bed Sample.call.cns -o all-samples.cnv-map.bed
+    cnvkit.py export bed *.call.cns -o all-samples.cnv-map.bed
 
 vcf
 ```
@@ -170,13 +183,14 @@ genotype quality ``GQ``. The column is optional: segment files produced by
 other tools, or post-processed after ``cnvkit.py segment``, may omit it, in
 which case those three fields report the VCF missing value ``.`` and the
 segments themselves are still exported. A probe count that is present but is
-not a whole number indicates a segment file written by the buggy v0.7.1
-release; those segments are skipped, and the number skipped is logged.
+not a whole number indicates a segment file written by CNVkit 0.7.1, which
+contained a defect; those segments are skipped, and the number skipped is logged.
 
 Segment breakpoints are reported as single coordinates, but the underlying
-bins localize them only to the gap between the last bin supporting one copy
+bins localize them only to the region between the last bin supporting one copy
 number level and the first bin supporting the next. Passing the bin-level
-copy ratios with ``--cnr`` records that gap as the ``CIPOS`` and ``CIEND``
+copy ratios with ``--cnr`` records this region, including those two bins, as the
+``CIPOS`` and ``CIEND``
 INFO fields, which bracket the start and end breakpoints respectively::
 
     cnvkit.py export vcf Sample.cns --cnr Sample.cnr -o Sample.cnv.vcf
@@ -205,10 +219,7 @@ heterozygous-SNP count (``nbaf``). The VCF export surfaces these as:
   is balanced; values approaching ``0`` or ``1`` indicate allelic imbalance up to
   full LOH.
 - ``BAFN`` (INFO, Integer): count of heterozygous SNPs supporting the BAF for
-  this segment, i.e. those with a known allele frequency. Versions of CNVkit
-  before 0.9.15 also counted the SNPs without one, and averaged the counts of
-  merged segments instead of adding them; rerun ``call`` to correct a ``.cns``
-  file from such a version.
+  this segment, i.e. those with a known allele frequency.
 - ``LOH`` (INFO, Flag): set when one parental allele is entirely lost for the
   segment (``CN1 == 0`` or ``CN2 == 0``), regardless of total copy number. It is
   not set on a chromosome that normally has fewer than two copies (chrY, and chrX
@@ -222,6 +233,8 @@ LOH-aware annotators such as
 records additionally carry ``LOH`` when a copy gain or hemizygous loss is
 accompanied by complete allele loss.
 
+The ``nbaf`` values in ``.cns`` files from versions of CNVkit before 0.9.15 can be wrong; see the end of the :ref:`call` section.
+
 A ``.cns`` produced without ``-v`` has no allele-specific columns; in that
 case the VCF export omits ``CN1``/``CN2``/``BAF``/``BAFN`` entirely and emits
 the ``GT:GQ:CN:CNQ`` (DUP) and ``GT:GQ`` (DEL) FORMAT shapes that downstream
@@ -230,8 +243,8 @@ parsers expect.
 cdt, jtv
 ````````
 
-A collection of probe-level copy ratio files (``*.cnr``) can be exported to Java
-TreeView via the standard CDT format or a plain text table:
+A collection of probe-level copy ratio files (``*.cnr``) with the same bins can be
+exported to Java TreeView via the standard CDT format or a plain text table:
 
 ::
 
@@ -253,11 +266,13 @@ Viewer (IGV), or given as input to tools such as `GISTIC <https://www.genepatter
 gistic *(experimental)*
 ```````````````````````
 
-The "markers" file is an input file for `GISTIC tool <https://www.genepattern.org/modules/docs/GISTIC_2.0/7>`_ (optional for GISTIC>=2, mandatory otherwise). It can be produced from multiple ``*.cnr`` files, to identify names and positions of the markers in the original dataset (before segmentation). It is a three columns, tab-delimited file with an optional header as follow:
+The "markers" file is an input file for the `GISTIC tool <https://www.genepattern.org/modules/docs/GISTIC_2.0/7>`_ (optional for GISTIC>=2, mandatory otherwise). It can be produced from multiple ``*.cnr`` files, to identify names and positions of the markers in the original dataset (before segmentation). It is a tab-delimited file with a header and three columns:
 
-(1) Marker Name
-(2) Chromosome
-(3) Marker Position (in bases)
+(1) Marker name (``ID``), here the coordinates of the bin
+(2) Chromosome (``CHROM``)
+(3) Marker position in bases (``POS``)
+
+Each bin is written as two markers of the same name, at its first and last position.
 
 ::
 
@@ -281,6 +296,10 @@ This is a tabular format very similar to .cnr files, with the columns:
 #. gene
 #. log2
 #. probe
+
+::
+
+    cnvkit.py export nexus-basic Sample.cnr -o Sample.nexus.txt
 
 
 nexus-ogt
@@ -306,8 +325,12 @@ and assigned to the matching bins.
 
 - If a bin contains no variants, the BAF field is left blank
 - If a bin contains multiple variants, the BAFs of those variants are "mirrored"
-  to be all above .5 (e.g. BAF of .3 becomes .7), then the median is taken as
-  the bin-wide BAF.
+  to the side of .5 on which their median lies (e.g. if the median is above .5, a BAF
+  of .3 becomes .7), then the median is taken as the bin-wide BAF.
+
+::
+
+    cnvkit.py export nexus-ogt Sample.cnr Sample.vcf -o Sample.ogt.txt
 
 
 .. _export_theta:
@@ -360,7 +383,9 @@ additional files when given a VCF file of paired tumor-normal SNV calls with the
 
     cnvkit.py export theta Sample_Tumor.cns -r reference.cnn -v Sample_Paired.vcf
 
-This produces three output files; ``-o`` will be used for the read count file,
+This produces three output files; ``-o`` will be used for the read count file
+(``Sample_Tumor.interval_count`` by default),
 while the SNV allele count files will be named according to the .cns file, e.g.
 ``Sample_Tumor.tumor.snp_formatted.txt`` and
-``Sample_Tumor.normal.snp_formatted.txt``.
+``Sample_Tumor.normal.snp_formatted.txt``. The read count file includes only the
+autosomes.

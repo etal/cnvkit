@@ -18,9 +18,9 @@ table, it is instead the only usable interval left in a damaged row. In
 CNVkit's own tables below, the ``.cnn``, ``.cnr``, ``.cns`` and SEG formats, a
 reversed row is refused: those coordinates came from a binner or a
 segmenter, so a reversed one means the file was damaged after it was written,
-and repairing it would invent a span no segmenter produced. Versions before
-0.9.14 could write such a row themselves when squashing segments whose bins
-were out of order (#677), so regenerating an old file with a current version
+and repairing it would invent a span no segmenter produced. Versions of CNVkit
+before 0.9.14 could write such a row themselves when merging segments whose bins
+were out of order, so regenerating an old file with a current version
 is usually enough.
 
 .. _bedformat:
@@ -49,8 +49,8 @@ coordinate specifications of the form *chromosome:start-end*, e.g.
 coordinates are 1-indexed. When used with GATK4, these files usually have the
 extension ``.list`` or ``.interval``.
 
-CNVkit will load these files by automatically determining the specific format
-based on the file contents, not the filename extension.
+CNVkit determines the specific format of these files from their contents.
+A recognized filename extension only decides which format is tried first.
 
 
 .. _gffformat:
@@ -163,8 +163,8 @@ tab-separated table with the following 5 or 6 columns:
     - ``num.mark`` -- (optional) number of probes or bins covered by the segment
     - ``seg.mean`` -- segment mean value, usually in log2 scale
 
-The column names in the first line are not enforced, and can vary across
-implementations.
+The first line must be a header, but the column names in it are not enforced, and can
+vary across implementations.
 
 SEG files can be used with a number of other programs that operate on segmented
 log2 copy ratios -- including GISTIC 2.0, IGV, the GenePattern server, and many
@@ -184,10 +184,8 @@ See the `VCF specifications <https://github.com/samtools/hts-specs>`_.
 
 CNVkit currently uses VCF files in two ways:
 
-- To extract single-nucleotide variant (SNV) allele frequencies, which can be
-  plotted in the :ref:`scatter` command, used to assign allele-specific copy
-  number in the :ref:`call` command, or exported along with bin-level copy
-  ratios to the "nexus-ogt" format.
+- To extract single-nucleotide variant (SNV) allele frequencies, which several
+  commands can use together with the copy ratios (listed in :doc:`baf`).
 - To :ref:`export` CNVs, describing/encoding each CNV segment as a structural
   variant (SV).
 
@@ -237,8 +235,8 @@ In the output of the :ref:`coverage` command, the columns are:
 * Start position (``start``)
 * End position (``end``)
 * Gene name (``gene``)
-* Log2 mean coverage depth (``log2``)
 * Absolute-scale mean coverage depth (``depth``)
+* Log2 mean coverage depth (``log2``)
 
 Essentially the same tabular file format is used for coverages (.cnn), ratios
 (.cnr) and segments (.cns) emitted by CNVkit.
@@ -250,13 +248,15 @@ Copy number reference profile (.cnn)
 In addition to the columns present in the "target" and "antitarget" .cnn files,
 the reference .cnn file has the columns:
 
-* GC content of the sequence region (``gc``)
-* RepeatMasker-masked proportion of the sequence region (``rmask``)
+* GC content of the sequence region (``gc``), if the reference genome was given
+* RepeatMasker-masked proportion of the sequence region (``rmask``), if the reference
+  genome was given
 * Statistical spread or dispersion (``spread``)
 
-The **log2** coverage depth is the robust average of coverage depths,
-excluding extreme outliers, observed at the corresponding bin in each the sample
-.cnn files used to construct the :ref:`reference`. The **spread** is a similarly
+The **log2** coverage depth is the robust average, reducing the influence of extreme
+outliers, of the bias-corrected log2 coverages of the corresponding bin in the sample
+.cnn files used to construct the :ref:`reference`, together with one pseudo-sample of
+neutral coverage. The **spread** is a similarly
 robust estimate of the standard deviation of normalized log2 coverages in the
 bin. The **depth** column is the robust average of absolute-scale coverage
 depths from the input .cnn files, but without any bias corrections.
@@ -280,21 +280,14 @@ In addition to the ``chromosome``, ``start``, ``end``, ``gene``, ``log2`` and
 ``depth`` columns present in .cnn files, the .cnr file includes each bin's
 proportional weight or reliability (``weight``).
 
-The **weight** value is derived from several sources:
-
-- The size of the bin relative to the average bin size (for targets or
-  antitargets, separately)
-- For a paired or pooled reference, the deviation of the reference log2 value
-  from neutral coverage (i.e. distance from 0.0)
-- For a pooled reference, the inverse of the variance (i.e. square of ``spread``
-  in the reference) of normalized log2 coverage values seen among all normal
-  samples at that bin.
+The **weight** value is between 0 and 1, and estimates 1 minus the variance of the
+bin's log2 ratio. It is derived from the size of the bin, the variability of the
+sample's bins, and, for a paired or pooled reference, the bin's ``spread`` in the
+reference; see :ref:`fix`.
 
 This calculated value is used to weight the bin log2 ratio values during
-segmentation.
-Also, when a genomic region is plotted with CNVkit's "scatter" command, the size
-of the plotted datapoints is proportional to each bin's weight -- a relatively
-small point indicates a less reliable bin.
+segmentation, and to scale the plotted points in :ref:`scatter` plots of a chromosome
+or region.
 
 
 Segmented log2 ratios (.cns)
@@ -315,8 +308,9 @@ means of the input bin-level values corresponding to the segment.
 
 Later stages of the pipeline append further columns. The :ref:`segmetrics`
 command adds one column per requested statistic, e.g. ``ci_lo`` and ``ci_hi``
-for the bounds of the segment mean's confidence interval, and the :ref:`call`
-command adds the integer copy number ``cn``.
+for the bounds of the segment mean's confidence interval. The :ref:`call`
+command adds the integer copy number ``cn`` and, given a VCF, the columns ``baf``,
+``nbaf``, ``cn1`` and ``cn2`` (see :ref:`call_alleles`).
 
 The **p_ttest** column, added by :ref:`segmetrics` ``--t-test``, is the p-value
 of a two-sided one-sample t-test of the segment's constituent bin-level log2

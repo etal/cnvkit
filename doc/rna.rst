@@ -4,27 +4,26 @@ RNA expression
 The relationship between genes' copy number and mRNA expression varies across
 the genome. For a subset of genes, mostly housekeeping genes, the mRNA
 expression levels measured by transcriptome sequencing are mostly explained by
-underlying the genic regions' genomic copy number. CNVkit can use this
+the genic regions' underlying genomic copy number. CNVkit can use this
 information to estimate coarse-grained copy number from RNA sequencing of a
 process-matched cohort of samples.
 
-Samples are processed simultaneously as a cohort, and two additional input files
-are needed to complete the processing pipeline:
+Samples are processed simultaneously as a cohort, with two additional input files,
+of which the first is required:
 
 - **Gene info** -- a table of per-transcript and per-gene metadata exported from
   Ensembl BioMart. A snapshot of this file for the human transcriptome (hg38) is
-  bundled with CNVkit under ``data/ensembl-gene-info.hg38.tsv``; for other
-  reference genomes, build the equivalent table with ``cnv_gene_info.py`` (see
-  `Building reference assets for other genomes`_).
+  included in the CNVkit source repository as ``data/ensembl-gene-info.hg38.tsv``;
+  for other reference genomes, build the equivalent table with ``cnv_gene_info.py``
+  (see `Building reference assets for other genomes`_).
 - **CNV-expression correlation coefficients** -- per-gene coefficients
   calculated with the bundled ``cnv_expression_correlate.py`` script. A
   pre-calculated set computed on the TCGA melanoma cohort, obtained from
-  cBioPortal, is bundled with CNVkit under ``data/tcga-skcm.cnv-expr-corr.tsv``.
-  This input is optional but recommended (see `Building reference assets for
-  other genomes`_).
+  cBioPortal, is included in the source repository as
+  ``data/tcga-skcm.cnv-expr-corr.tsv``.
+  This input is optional but recommended (see `CNV-expression correlations`_).
 
-With the above files, the RNA analysis can be run with either of the following
-commands:
+With the above files, the RNA analysis can be run with the following command:
 
 .. _import-rna:
 
@@ -39,8 +38,9 @@ Use like this::
         --correlations data/tcga-skcm.cnv-expr-corr.tsv \
         --output out-summary.tsv --output-dir out/
 
-Each gene's read counts and average transcript length are taken from the input
-file for each sample. Normalized, bias-corrected ``*.cnr`` files are written to
+Each gene's read counts are taken from the input file for each sample, and its
+transcript length from the same files if they are RSEM output, or else from the gene
+info table. Normalized, bias-corrected ``*.cnr`` files are written to
 ``--output-dir``, and an optional summary table with all samples' data is
 written to ``--output``.
 
@@ -61,8 +61,9 @@ Gene filtering
 Before normalization, ``import-rna`` discards genes that are rarely expressed
 across the cohort: a gene is kept only if it has a detectable transcript (read
 count of at least 1) in a minimum fraction of the input samples. By default this
-fraction is 0.5, i.e. a gene must be expressed in at least half of the samples,
-which reproduces the behavior of earlier CNVkit versions.
+fraction is 0.5, which means that the gene's median read count must be at least 1.
+In general, the ``1 - f`` quantile of its read counts must be at least 1, where ``f``
+is the fraction.
 
 The ``--min-sample-fraction`` option lowers this threshold for single-cell or
 otherwise sparse cohorts, where most genes are legitimately expressed in fewer
@@ -89,9 +90,8 @@ each sample's log2 ratios::
     cnvkit.py import-rna *.txt --gene-resource data/ensembl-gene-info.hg38.tsv \
         --diploid-parx-genome grch38 --output-dir out/
 
-Including the PAR-X bins in the autosomal pool shifts the centering value and so
-changes the log2 output for the affected chromosome-X genes. When the option is
-omitted (the default), output is unchanged.
+Including the PAR-X genes in the autosomal pool can shift the centering value, and
+with it the log2 ratios of all genes in the sample.
 
 
 Segmentation
@@ -122,13 +122,9 @@ Considerations
 - Input samples should be process-matched and ideally of the same source tissue
   type. The DNA source for each sample can be single cells or bulk tissue.
 - The cohort size should be at least 5, preferably at least 10, samples.
-- The ``--correlations`` input is not required but is strongly recommended. The
-  TCGA melanoma cohort correlations can be used for analysis of any tissue type,
-  not just neoplastic melanocytes. However, best results will usually be
-  achieved with a correlations table specific to the test cohort. The script
-  ``cnv_expression_correlate.py`` generates this table from input tables of
-  per-gene and per-sample copy number and expression levels, typically retrieved
-  from cBioPortal for TCGA cancer-specific cohorts.
+- The ``--correlations`` input is not required but is strongly recommended. Best
+  results will usually be achieved with a table specific to the test cohort; see
+  `CNV-expression correlations`_.
 
 
 Using ``--normal`` to anchor against control samples
@@ -151,7 +147,7 @@ This recentering has several important consequences that affect cohort design:
   one normal, the per-gene "normal median" is just that sample's own value, so
   the anchoring step is a self-divide and the normal's output is approximately
   zero at every gene by construction. The normal's ``.cnr`` cannot be used to
-  detect mislabelling, contamination, or copy-number events affecting the
+  detect mislabeling, contamination, or copy-number events affecting the
   normal sample itself. ``import-rna`` emits a ``logging.warning`` in this
   case.
 - **Two normals are still fragile.** A median over two values reduces to the
@@ -191,7 +187,7 @@ Choosing a normalization method (``--normalize-method``)
 The ``--normalize-method`` option selects how read depths are normalized before
 anchoring against the controls:
 
-- ``polish`` (default) is the historical procedure described above: a
+- ``polish`` (default) is the procedure described above: a
   cohort-wide multiplicative median polish followed by division by the per-gene
   normal median. It is well-behaved for typical cohorts, but because the polish
   re-centers each gene on the median across *all* samples, its intermediate
@@ -206,9 +202,9 @@ anchoring against the controls:
   its peers and stays usable for quality control instead of collapsing to zero.
 
 Because the ``size-factors`` reference depends only on the control set, a tumor's
-log2 ratios are unaffected by the number or composition of the other tumors in
-the run, removing the cohort-composition sensitivity of the polish. This follows
-the consensus for RNA-based copy-number inference: global "most genes are
+log2 ratios depend much less on the other tumors in the run than with the polish.
+(They are not entirely independent, because the gene filter uses all samples.) This
+follows the consensus for RNA-based copy-number inference: global "most genes are
 copy-neutral" normalization (as used by TMM and the cohort-wide polish) is biased
 in aneuploid cohorts, and the reference should instead be built from matched
 controls.
@@ -224,16 +220,13 @@ controls, but the small-cohort caveats above apply: with a single normal that
 normal's own ``.cnr`` reduces to a self-divide (flat zero), and ``import-rna``
 warns. The method does not rescue control samples that share the tumors'
 alterations -- as with the polish, a contaminated normal cancels real tumor
-signal -- so the guidance on control selection above still holds. The default
-remains ``polish``, so the output of existing ``--normal`` workflows is unchanged
-unless ``--normalize-method size-factors`` is given.
-
+signal -- so the guidance on control selection above still holds.
 
 
 Building reference assets for other genomes
 -------------------------------------------
 
-The bundled gene-info and correlation tables describe the human hg38 assembly.
+The gene-info and correlation tables in ``data/`` describe the human hg38 assembly.
 To run ``import-rna`` on a different reference genome -- hg19, a mouse assembly
 (mm10, mm39), or any other organism -- regenerate the equivalent inputs as
 described below. None of the human-specific options (such as
@@ -269,9 +262,9 @@ exact BioMart attribute labels need not be reproduced. Of the attributes above,
 ``Gene name``, ``NCBI gene ID``, and ``Transcript support level`` are optional
 and filled with defaults when absent; the rest are required. Use
 ``--rename "Your header=key"`` to map any column the script does not recognize,
-and ``--chromosomes`` to keep only selected contigs (for example,
-``--chromosomes 1,2,3,...,22,X,Y,MT`` to drop unplaced scaffolds). Pass the
-resulting file to ``import-rna`` via ``--gene-resource``::
+and ``--chromosomes`` to keep only selected contigs, given as a comma-separated list
+of all their names (for example, 1 to 22, X, Y and MT to drop unplaced scaffolds).
+Pass the resulting file to ``import-rna`` via ``--gene-resource``::
 
     cnvkit.py import-rna *.txt --gene-resource ensembl-gene-info.hg19.tsv \
         --output-dir out/
@@ -294,20 +287,21 @@ The ``--correlations`` input weights each gene by how strongly its copy number
 predicts its expression. It is optional but recommended, and you have three
 options:
 
-- **Use the bundled table.** ``data/tcga-skcm.cnv-expr-corr.tsv`` was computed
+- **Use the table in the source repository.** ``data/tcga-skcm.cnv-expr-corr.tsv``
+  was computed
   on the TCGA melanoma (SKCM) cohort but works reasonably well across tissue
   types, since this correlation is largely a property of the gene rather than
-  the cancer type. It is keyed by NCBI/Entrez gene ID, so it applies to any
-  gene-info table that carries Entrez IDs, including non-human genes with an
-  assigned NCBI ID.
+  the cancer type. It is keyed by NCBI/Entrez gene ID, which is specific to a
+  species, so it applies to any human gene-info table that carries these IDs, but not
+  to other species.
 - **Build your own.** Given matched DNA copy number and RNA expression for a
   cohort, ``cnv_expression_correlate.py`` (also installed on your PATH) computes
   the per-gene Pearson, Spearman, and Kendall coefficients::
 
       cnv_expression_correlate.py CNV_TABLE.tsv RNA_TABLE.tsv -o my-corr.tsv
 
-  Both inputs are tab-delimited gene-by-sample matrices keyed by an
-  ``Entrez_Gene_Id`` column, matching the cBioPortal/TCGA copy-number and
+  Both inputs are tab-delimited gene-by-sample matrices with the columns
+  ``Hugo_Symbol`` and ``Entrez_Gene_Id``, matching the cBioPortal/TCGA copy-number and
   expression exports. To use a non-TCGA cohort, reformat your data to that
   shape, or compute the coefficients yourself and emit a table with the same
   columns the script produces (``Entrez_Gene_Id``, ``hugo_gene``,

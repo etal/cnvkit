@@ -260,7 +260,7 @@ def bic(segarr: CopyNumArray) -> CopyNumArray:
     a median-RSS fallback to avoid poisoning the BIC computation.
 
     Variance is estimated from the ``stdev`` column if present (from
-    ``segmetrics --spread stdev``), otherwise from the ``weight`` column.
+    ``segmetrics --stdev``), otherwise from the ``weight`` column.
 
     Complexity is O(k^2) in the number of segments per chromosome in the worst
     case (each iteration scans all adjacent pairs). This is fast for typical
@@ -380,10 +380,9 @@ def bic(segarr: CopyNumArray) -> CopyNumArray:
 def ci(segarr: CopyNumArray) -> CopyNumArray:
     """Merge segments by confidence interval (overlapping 0).
 
-    Segments with lower CI above 0 are kept as gains, upper CI below 0 as
-    losses, and the rest with CI overlapping zero are collapsed as neutral.
+    Adjacent segments whose confidence intervals overlap zero are merged, and take
+    the weighted mean of their log2 ratios.
 
-    Only adjacent neutral segments (CI overlapping zero) are merged together.
     Segments that are confidently non-neutral are each preserved individually,
     even if adjacent segments have the same sign.
     """
@@ -435,10 +434,9 @@ def sem(segarr: CopyNumArray, zscore: float = 1.96) -> CopyNumArray:
     """Merge segments by Standard Error of the Mean (SEM).
 
     Use each segment's SEM value to estimate a 95% confidence interval (via
-    `zscore`). Segments with lower CI above 0 are kept as gains, upper CI below
-    0 as losses, and the rest with CI overlapping zero are collapsed as neutral.
+    `zscore`). Adjacent segments whose intervals overlap zero are merged, and take
+    the weighted mean of their log2 ratios.
 
-    Only adjacent neutral segments (CI overlapping zero) are merged together.
     Segments that are confidently non-neutral are each preserved individually,
     even if adjacent segments have the same sign.
     """

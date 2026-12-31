@@ -29,7 +29,7 @@ website and download:
    (e.g.  `refFlat.txt for hg38
    <http://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/refFlat.txt.gz>`_)
    [optional] -- a pre-downloaded ``refFlat_hg38.txt`` is included in the
-   CNVkit ``data/`` directory
+   ``data/`` directory of the CNVkit source repository
 
 You probably already have the reference genome sequence. If your species' genome
 is not available from UCSC, use whatever reference sequence you have. CNVkit
@@ -42,7 +42,8 @@ gzip-compressed.
 **Gene annotations:**
 The gene annotations file (refFlat.txt) is useful to apply gene names to your
 baits BED file, if the BED file does not already have short, informative names
-for each bait interval. This file can be used in the next step.
+for each bait interval. It is given to the ``batch`` command with the
+``--annotate`` option, as shown below.
 
 If your targets look like::
 
@@ -159,7 +160,7 @@ automatically extracted from the reference .cnn file you've built.
 Now, starting a project from scratch, you could follow any of these approaches:
 
 - Run ``batch`` as above with all tumor/test and normal/control samples
-  specified as they are, and hope for the best. (This should usually work fine.)
+  specified as they are. This is usually sufficient.
 - *For the careful:* Run ``batch`` with just the normal samples specified as
   normal, yielding coverage .cnn files and a **pooled reference**. Inspect the
   coverages of all samples with the :ref:`metrics` command, eliminating any
@@ -178,8 +179,9 @@ Now, starting a project from scratch, you could follow any of these approaches:
   tumor and normal. Inspect the "rough draft" outputs and determine an
   appropriate strategy to build and use a **pooled reference** to re-analyze the
   samples -- ideally coordinated with a build tool as above.
-- Use a framework like `bcbio-nextgen <https://bcbio-nextgen.readthedocs.io/>`_
-  to coordinate the complete sequencing data analysis pipeline.
+- Use a workflow that includes CNVkit, such as `nf-core/sarek
+  <https://nf-co.re/sarek>`_, to coordinate the complete sequencing data analysis
+  pipeline.
 
 See the command-line usage pages for additional
 :doc:`visualization <plots>`,

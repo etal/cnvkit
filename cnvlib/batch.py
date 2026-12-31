@@ -211,6 +211,7 @@ def batch_make_reference(
     ...     output_dir='output/',
     ...     processes=8,
     ...     by_count=False,
+    ...     min_mapq=0,
     ...     method='hybrid',
     ...     do_cluster=False
     ... )
@@ -233,6 +234,7 @@ def batch_make_reference(
     ...     output_dir='wgs_ref/',
     ...     processes=1,
     ...     by_count=False,
+    ...     min_mapq=0,
     ...     method='wgs',
     ...     do_cluster=False
     ... )

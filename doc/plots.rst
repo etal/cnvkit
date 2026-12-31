@@ -61,9 +61,9 @@ in a wider context::
 
 .. image:: _static/TR_95_T-CDK4-MDM2-scatter.png
 
-When a chromosomal region is plotted with CNVkit's "scatter" command , the size
-of the plotted datapoints is proportional to the weight of each point used in
-segmentation -- a relatively small point indicates a less reliable bin.
+In a plot of a chromosome or region, the size of each point increases with the
+bin's weight in segmentation -- a relatively small point indicates a less reliable
+bin.
 Therefore, if you see a cluster of smaller points in a short segment (or where
 you think there ought to be a segment, but there isn't one), then you can cast
 some doubt on the copy number call in that region. The dispersion of points
@@ -90,20 +90,17 @@ Chromosome-level views are controlled with the ``--chromosome``/``-c`` and
 ``--gene``/``-g`` options:
 
 - A gene name (e.g. ``-g TERT``) or multiple gene names separated by commas
-  (e.g. ``-g CDK4,MDM2``) will plot the genomic around that gene, or genes, and
-  highlight the gene or genes with a vertical gold stripe.
+  (e.g. ``-g CDK4,MDM2``) will plot the genomic region around that gene, or genes,
+  and highlight the gene or genes with a vertical gold stripe.
 
     - Each locus where a name occurs is highlighted separately, grouped as the
-      ``genemetrics`` command groups bins into genes. A name shared by many
-      loci -- a repeat family such as ``Y_RNA``, say -- therefore yields one
-      stripe per locus rather than one stripe reaching from the first
-      occurrence to the last.
+      :ref:`genemetrics` command groups bins into genes.
     - If multiple genes, they must all be on the same chromosome. A name
       occurring on more than one chromosome likewise needs one chosen with
       ``-c``, e.g. ``-c chr7 -g <name>``; only its loci on that chromosome are
       plotted.
-    - The ``--width``/``-w`` argument determines the size of the plotted
-      genomic region, in terms of basepairs flanking the selected region.
+    - The ``--width``/``-w`` argument sets the margin, in base pairs, shown on each
+      side of the selected genes (1 Mb by default).
     - Any other genes in the plotted region will not be shown unless also
       specified with ``-g``.
 
@@ -118,28 +115,25 @@ Chromosome-level views are controlled with the ``--chromosome``/``-c`` and
 
     - If the start or end coordinate is left off (e.g. ``-c chr5:-4000000`` or
       ``-c chr7:140000000-``), the region is extended to the end of the
-      chromosome in the direction of the open coordinate, i.e. it does what
-      you'd think. If both are left off but ``-`` remains (e.g. ``-c chrY:-``),
-      the whole chromosome is shown, with all genes highlighted.
-    - If ``-c`` is used, ``-w`` is ignored -- only the specified genomic region
-      will be shown, with no padding.
+      chromosome in the direction of the open coordinate. If both are left off
+      (e.g. ``-c chrY:-``), the whole chromosome is shown, as with ``-c chrY``, and
+      no genes are highlighted.
     - The ``-g`` option overrides the default behavior of showing all genes in
       the selection -- only the genes specified with ``-g`` will be highlighted
       and labeled. To not show any genes, specify an empty string: ``-g ''``.
-      Only the loci within the selected region are highlighted; if a named gene
-      has no locus there at all, that is reported as an error.
-    - Special behavior occurs if there are no genes in the selected region:
-      Instead, the selection itself is treated as a "gene", highlighted and
-      labeled with the string "Selection", with padding controlled by ``-w``.
-      This behavior can be blocked by specifying an empty list of genes: ``-g
-      ''`` -- then the specified region will be plotted as usual, with nothing
-      highlighted and no padding.
+      Only the loci that lie entirely within the selected region are highlighted; if
+      a named gene has no such locus, that is reported as an error.
+    - Only the specified region is shown, and ``-w`` adds no margin, with one
+      exception. If the region contains no genes and is shorter than 10 times ``-w``
+      (10 Mb by default), the region itself is highlighted and labeled "Selection",
+      with a margin of ``-w`` on each side. With ``-g ''``, the region is plotted
+      without this highlight and margin.
 
 To create multiple region-specific plots at once, the regions of interest can be
 listed in a separate file and passed to the ``scatter`` command with the
 ``-l``/``--range-list`` option. This is equivalent to creating the plots
 separately with the ``-c`` option and then combining the plots into a single
-multi-page PDF.
+multi-page PDF, named with ``-o``. The ``-g`` option has no effect on these plots.
 
 .. note:: Only targeted genes can be highlighted and labeled; genes that are not
     included in the list of targets are not labeled in the .cnn or .cnr files and
@@ -151,7 +145,7 @@ SNV b-allele frequencies
 
 The allelic frequencies of heterozygous SNPs can be viewed alongside copy number
 by passing variants as a :ref:`vcfformat` file with the ``-v`` option.
-These allele frequences are rendered in a subplot below the CNV scatter plot.
+These allele frequencies are rendered in a subplot below the CNV scatter plot.
 
 ::
 
@@ -173,32 +167,18 @@ loss of heterozygosity (LOH) or allelic imbalance in the tumor sample.
 Given a VCF with only the tumor sample called, it is difficult to focus on just
 the informative SNPs because it's not known which SNVs are present and
 heterozygous in normal, germline cells.
-Better results can be had by giving CNVkit more information:
-
-- Call somatic mutations using paired tumor and normal samples.
-  In the VCF, the somatic variants should be flagged in the INFO column with the
-  string "SOMATIC". (MuTect does this automatically.) Then CNVkit will skip
-  these for plotting.
-- Add a "PEDIGREE" tag to the VCF header, listing the tumor sample as "Derived"
-  and the normal as "Original". (MuTect doesn't do this, but it does add a
-  nonstandard GATK header that CNVkit can extract the same information from.)
-- Tell CNVkit which sample IDs are the tumor and normal using the ``-i`` and
-  ``-n`` options, respectively. These take precedence over a PEDIGREE tag, so
-  a header naming the wrong pair need not be corrected first.
-- If no paired normal sample is available, you can still filter for likely
-  informative SNPs by intersecting your tumor VCF with a set of known SNPs such
-  as 1000 Genomes, ESP6500, or ExAC.
-  Drop the private SNVs that don't appear in these databases to create a VCF
-  more amenable to LOH detection.
+The results are better with a VCF of paired tumor and normal samples, in which somatic variants are flagged and the pair is named.
+Without a paired normal sample, the VCF should be restricted to known SNP sites.
+See :doc:`baf` for preparing the VCF and naming the samples.
 
 
 Highlighting LOH evidence and somatic mutations
 ```````````````````````````````````````````````
 
-By default, the VAF panel shows only heterozygous germline SNPs and the
-mean-VAF trend within each segment, which is the appropriate signal for
+By default, the VAF panel shows only heterozygous germline SNPs and their
+median VAF within each segment, which is the appropriate signal for
 detecting allelic imbalance. Two related variant classes are filtered out of
-this view because including them in the BAF segment-mean would bias it:
+this view because including them in the segment medians would bias them:
 
 - **Tumor-homozygous loci at germline-heterozygous positions** are evidence of
   loss of heterozygosity (LOH), the canonical second-hit mechanism for
@@ -209,8 +189,8 @@ this view because including them in the BAF segment-mean would bias it:
   for example to assess tumor mutation burden over deleted segments.
 
 The ``--show-snvs`` flag overlays these subsets in the VAF panel with
-distinct colors while leaving the segment-mean trend driven solely by the
-het subset (so the underlying BAF math is unchanged)::
+distinct colors, while the segment medians are still calculated from the
+heterozygous SNPs only::
 
     cnvkit.py scatter Sample.cnr -s Sample.cns -v Sample.vcf --show-snvs with-loh
     cnvkit.py scatter Sample.cnr -s Sample.cns -v Sample.vcf --show-snvs with-somatic
@@ -225,7 +205,7 @@ are also drawn where no SNP is heterozygous, as on a chromosome with complete LO
 in a tumor-only VCF.
 
 Equal-width bins
-~~~~~~~~~~~~~~~~
+````````````````
 
 The x-axis normally shows genomic coordinates, so on a targeted panel most of
 its width is the unprobed sequence between baits and the bins themselves are
@@ -234,22 +214,11 @@ bin indices, giving every bin the same width::
 
     cnvkit.py scatter Sample.cnr -s Sample.cns -v Sample.vcf --by-bin
 
-Since the axis is an enumeration of the bins, positions that fall outside them
-have nowhere to go. A variant between two bins is drawn on the boundary
-between them, the gap having no width on this axis; one lying before the first
-bin or after the last of its chromosome is omitted, and the number omitted is
-reported. Leaving those in would place them on a bin they are nowhere near,
-claiming a position the data never supported -- on the genomic axis their
-distance from any covered region is plain to see, but here there is no way to
-show it. Variants sharing a bin are spread evenly across its width so that
-they remain individually visible.
+Variants that share a bin are spread evenly across its width, so that they remain individually visible.
+A variant between two bins is drawn on the boundary between them, because the gap has no width on this axis.
+A variant before the first bin or after the last bin of its chromosome is omitted, because its distance from the bins could not be shown, and the number omitted is logged.
 
-The B-allele frequency levels drawn over each segment are the same on either
-axis. A variant drawn on a gap boundary can land within a neighbouring
-segment's span once both are renumbered, so which segment a variant belongs to
-is settled on its genomic coordinates before the axis is rebuilt, not on the
-bin index afterwards. The level summarizes the variants actually drawn: those
-omitted above are left out of it, for the same reason they are not plotted.
+Each variant is assigned to a segment by its genomic coordinates, so the b-allele frequency drawn over each segment is the same as on the genomic axis, except that the omitted variants do not contribute to it.
 
 
 .. _diagram:
@@ -268,41 +237,25 @@ side, bins on the right side).
     cnvkit.py diagram -s Sample.cns
     cnvkit.py diagram -s Sample.cns Sample.cnr
 
-If bin-level log2 ratios are provided (.cnr), genes with log2 ratio values
-beyond a fixed threshold will be labeled on the plot.
+Genes whose absolute log2 ratio is at least the ``-t``/``--threshold`` value (0.5 by default), in a segment or gene of at least ``-m``/``--min-probes`` bins (3 by default), are labeled on the plot.
+If segments are given, their log2 ratios decide which genes are labeled.
 This plot style works best with target panels of a few hundred genes at most;
 with whole-exome sequencing there are often so many genes affected by CNAs that
 the individual gene labels become difficult to read.
 
-The bin side is aggregated rather than drawn bin by bin. Every feature is
-stroked a point wide whatever its span, and a chromosome gets only a couple of
-hundred points of the page -- about 220 for a whole genome in two rows, about
-490 when a single contig has the page to itself -- so a panel that puts several
-hundred bins on one chromosome paints them over each other and the reader sees
-whichever bin was drawn last, not the data. Each targeted gene is therefore
-drawn as a single feature, carrying the same log2 ratio the :ref:`genemetrics`
-table reports for it, and every stretch the .cnr does not name -- off-target
-bins, and everything in an unannotated file -- is averaged onto the page's own
-resolution, one feature per drawn point. The two rules apply side by side, so an
-annotated whole-genome .cnr shows gene-level features at its genes and
-page-level features between them.
+The output is a PDF file, named after the sample (e.g. ``Sample-diagram.pdf``) unless ``-o`` is given.
 
-Whatever still shares a drawn point after that is combined, since the page
-cannot show it separately. On a panel this changes nothing, genes being far
-apart in page terms, but an annotated whole-genome .cnr can put thousands of
-genes on a couple of hundred points, and there the gene-by-gene reading is
-already lost. Where genes and off-target bins share a point the genes decide
-the color, because a target is a few hundred bases inside an off-target bin of
-hundreds of kilobases and averaging the two would report the background. A
-combined feature is summarized by the biweight location of its bins rather
-than their mean, since bins with no coverage are recorded at a floor of -20 by
-default and that mean would report a deletion (see :doc:`estimators`); the
-gene labels still name every gene that passed the threshold, one label apiece.
+The bin side of a chromosome shows summarized features, because the page has only about 220 points along a chromosome of a whole genome drawn in two rows, or about 490 for a single contig, and each feature is one typographic point (1/72 inch) wide:
 
-``--no-squash-genes`` draws one feature per bin instead. That is legible only
-where a chromosome carries few enough bins to tell apart, such as a small
-genome or a short contig, and it is the one setting under which an annotated
-.cnr and an unannotated one render identically (#650).
+- Each targeted gene is one feature, with the log2 ratio that :ref:`genemetrics` reports for it without segments.
+- Bins without a gene name, that is, off-target bins and all bins of an unannotated file, are combined into one feature per typographic point.
+- Genes that share a point are combined, which mainly affects annotated whole-genome files. Where genes and off-target bins share a point, only the genes decide the color.
+
+A combined feature shows the biweight location of its bins, so that a few bins without coverage do not appear as a deletion (see :doc:`estimators`).
+Combining features does not affect the gene labels.
+
+The option ``--no-squash-genes`` draws one feature per bin instead.
+The result is legible only where a chromosome has few bins, such as in a small genome or a short contig.
 
 .. image:: _static/TR_95_T-diagram.png
 
@@ -405,11 +358,10 @@ If an output file name is not specified with the ``-o`` option, an interactive
 matplotlib window will open, allowing you to select smaller regions, zoom in,
 and save the image as a PDF or PNG file.
 
-The samples are shown in the order there's given on the command line.
-If you use "\*.cns" then the filenames might always be fetched
-alphabetically (depending on your operating system), but if you type
-them out in the order you like, it should keep that order. You can use
-the Unix shell to pull the names out of a file on the fly, e.g.::
+The samples are shown in the order in which they are given on the command line.
+The shell expands a pattern such as ``*.cns`` alphabetically; to use another order,
+list the files individually. You can use
+the Unix shell to take the names from a file, e.g.::
 
     cnvkit.py heatmap `cat filenames.txt`
 
@@ -437,25 +389,24 @@ You can customize font sizes and other aspects of the plots by `configuring
 matplotlib <https://matplotlib.org/stable/users/explain/customizing.html>`_.
 If you're running CNVkit on the command line and not using it as a Python
 library, you can place a ``matplotlibrc`` configuration file in the current
-working directory (matplotlib also reads one from
-``~/.config/matplotlib/matplotlibrc``).  For example, to shrink
+working directory (matplotlib also reads one from its configuration directory, which
+``matplotlib.get_configdir()`` reports).  For example, to shrink
 the font size of the x- and y-axis labels, put this line in the configuration
 file::
 
     axes.labelsize      : small
 
-For more control, in the Python intepreter (or a script, or a Jupyter notebook),
+For more control, in the Python interpreter (or a script, or a Jupyter notebook),
 import the :doc:`cnvlib` module and call the ``do_scatter`` or ``do_heatmap``
-function to create a plot. Then you can use matplotlib.pyplot to get the current
-axis and modify the plot elements, change font sizes, or anything else you
-like::
+function to create a plot. Set default font sizes before creating the plot; afterward,
+you can modify the plot elements with matplotlib::
 
     from glob import glob
     from matplotlib import pyplot as plt
     import cnvlib
 
+    plt.rcParams["font.size"] = 9.0
     segments = [cnvlib.read(f) for f in glob("*.cns")]
     ax = cnvlib.do_heatmap(segments)
     ax.set_title("All my samples")
-    plt.rcParams["font.size"] = 9.0
     plt.show()

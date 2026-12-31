@@ -4,9 +4,9 @@ Bias corrections
 The sequencing coverage depth obtained at different genomic regions is variable,
 particularly for targeted capture. Much of this variability is due to known
 biochemical effects related to library prep, target capture and sequencing.
-Normalizing the read depth in each on-- and off-target bin to the expected read
-depths derived from a reference of normal samples removes much of
-the biases attributable to GC content, target density. However, these biases
+Normalizing the read depth in each on- and off-target bin to the expected read
+depth derived from a reference of normal samples removes much of
+the bias attributable to GC content and target density. However, these biases
 also vary between samples, and must still be corrected even when a normal
 reference is available.
 
@@ -25,6 +25,10 @@ probes are randomly shuffled before being sorted by bias value.
 The GC content and repeat-masked fraction of each bin are calculated during
 generation of the :ref:`reference` from the user-supplied genome. The bias
 corrections are then performed in the :ref:`reference` and :ref:`fix` commands.
+On-target bins are corrected for GC content and then for targeting density;
+off-target bins are corrected for GC content and then for sequence repeats. The
+:ref:`batch` command corrects for targeting density only in hybrid capture, not with
+``-m amplicon`` or ``-m wgs``.
 
 
 Smoother choice
@@ -37,16 +41,15 @@ following the trend. The bins with the most extreme GC content (or other
 biasing trait) are therefore the bins whose correction is least informed by
 the surrounding data.
 
-As an alternative, the ``--bias-smoother loess`` option on ``cnvkit fix``,
-``cnvkit reference``, and ``cnvkit batch`` fits the relationship with a
+As an alternative, the ``--bias-smoother loess`` option of the :ref:`fix`,
+:ref:`reference`, and :ref:`batch` commands fits the relationship with a
 locally weighted regression (LOWESS). LOWESS retains the slope of the
 underlying trend at the boundaries rather than plateauing, which can improve
 correction at extreme-GC or low-complexity regions where the rolling median's
 flat-edge artifact under-corrects systematic bias.
 
-The LOWESS option is opt-in. The default remains ``median`` so that existing
-pipelines and validated outputs are unchanged. Whether LOWESS produces better
-calls on a given dataset depends on the capture kit, library prep, and the
+Whether LOWESS produces better calls on a given dataset depends on the capture kit,
+library prep, and the
 extent of vendor-side GC-bias mitigation already applied upstream; users are
 encouraged to compare the two options on representative samples from their
 own data.
@@ -114,7 +117,7 @@ indicates both low mappability and the susceptibility to Cot-1 blocking, both of
 which can reduce the bin's observed coverage.
 
 CNVkit removes the association between repeat-masked fraction and bin read
-depths for each sample similarly to the GC correction.
+depths for each sample similarly to the GC correction, in the off-target bins only.
 
 
 Targeting density
@@ -139,7 +142,8 @@ Density biases are calculated from the start and end positions of a bin and its
 neighbors within a fixed window around the target's genomic coordinates equal to
 the sequence fragment size.
 
-*Shoulder effect:* Letting *i* be the average insert size and *t* be the target
+*Shoulder effect:* Letting *i* be the insert size, for which CNVkit uses a fixed value
+of 250 bases, and *t* be the target
 interval size, the negative bias at interval shoulders is calculated as
 :math:`i/4t` at each side of the interval, or :math:`i/2t` for the whole interval.
 When the interval is smaller than the sequence fragment size, the portion of the
@@ -163,8 +167,9 @@ These values are combined into a single value by subtracting the estimated
 shoulder biases from the flank biases.
 The result is a negative number between -1 and 0, or 0 for a target with
 immediately adjacent targets on both sides.  Thus, subdividing a large targeted
-interval into a consecutive series of smaller targets does not change the net
-"density" calculation value.
+interval into adjacent targets that are at least as long as the insert size does not
+change the average "density" value over the interval, although only the targets at its
+two ends then carry the bias.
 
 The association between targeting density and bin read depths is then fitted and
 subtracted, as with GC and RepeatMasker.

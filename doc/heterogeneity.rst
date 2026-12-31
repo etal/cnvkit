@@ -15,10 +15,10 @@ Estimating tumor purity and normal contamination
 A rough estimate of tumor purity can usually be obtained using one or more of
 these approaches:
 
-1. A pathologist can visually estimate the purity of an sample taken from a
+1. A pathologist can visually estimate the purity of a sample taken from a
    solid tumor by examination under a microscope, counting stromal and
    neoplastic cells.
-2. If the tumor is belived to be driven by a somatic point mutation, e.g. BRAF
+2. If the tumor is believed to be driven by a somatic point mutation, e.g. BRAF
    V600E in melanoma, then that mutation is assumed to be fully clonal and its
    allele frequency indicates the tumor purity. This can be complicated by copy
    number alterations at the same site and whether the point mutation is
@@ -31,7 +31,7 @@ these approaches:
    (i.e. 1 of 2 copies from the normal sample and 0 or 1 of 1 copy from the
    tumor, depending on whether the variant allele was lost or retained). The
    general calculation is a bit more complicated than in #1 or #2, and can be
-   done similarly for copy number gains and homozygous deletions.
+   done similarly for copy number gains.
 4. The log2 ratio values of CNAs in a tumor sample correspond to integer copy
    numbers in tumor cells, and in aggregate these log2 values will cluster
    around values that indicate subclone populations, each with a given ploidy
@@ -41,7 +41,7 @@ these approaches:
    generalized to other copy number states.
 
 Software implementations of the latter three approaches can be used directly on
-DNA sequencing data. CNVkit's own :ref:`purity` command combines the third and
+DNA sequencing data. CNVkit's own :ref:`purity <purity>` command combines the third and
 fourth.
 
 
@@ -104,9 +104,8 @@ Three properties of the estimate deserve attention:
   not modeled. To estimate subclonal population fractions, use one of the
   programs described below.
 
-The ``-m kde`` method of earlier releases is now an alias of the default
-``-m likelihood`` method, and will be removed in CNVkit 1.0. Using ``-m kde``
-logs a warning.
+The option ``-m kde`` is a deprecated alias of the default ``-m likelihood``. It
+logs a warning, and will be removed in CNVkit 1.0.
 
 The ``hmm`` and ``hmm-tumor`` methods of :ref:`segment` also estimate purity and
 ploidy, with a different model, and their ``--purity-output`` option writes a
@@ -129,7 +128,7 @@ b-allele frequency approach, since allele-specific expression and
 nonsense-mediated decay move them independently of copy number. Expression
 reflects copy number only partly and unevenly across genes, so a purity value
 obtained this way is a rough estimate rather than a substitute for a DNA-based
-estimate where one can be made. The :ref:`purity` command accepts segments of
+estimate where one can be made. The :ref:`purity <purity>` command accepts segments of
 RNA-derived copy ratios in the same way as DNA-derived ones, subject to the same
 caution.
 
@@ -137,7 +136,7 @@ caution.
 Inferring tumor purity and subclonal population fractions from sequencing
 -------------------------------------------------------------------------
 
-CNVkit's :ref:`purity` command assumes a single clonal tumor population.
+CNVkit's :ref:`purity <purity>` command assumes a single clonal tumor population.
 Inferring the subclonal population structure is out of the scope of CNVkit, but
 can be done using other third-party programs such as
 `PureCN <https://github.com/lima1/PureCN>`_,
@@ -210,16 +209,10 @@ values.::
 
     cnvkit.py import-theta Sample_T.cns Sample_T.BEST.results
 
-THetA2 adjusts the segment log2 values to the inferred cellularity of each
-detected subclone; this can result in one or two .cns files representing
-subclones if more than one clonal tumor cell population was detected. THetA2
-also performs some significance testing of each segment representing a CNA, so
-there may be fewer segments derived from THetA2 than were originally found by
-CNVkit.
-
-The segment values are still log2-transformed in the resulting .cns files, for
-convenience in plotting etc. with CNVkit. These files are also easily converted
-to other formats using the :ref:`export` command.
+The command writes one .cns file for each tumor subclone that THetA2 reports, named ``Sample_T-1.cns``, ``Sample_T-2.cns``, and so on.
+Each segment's integer copy number is taken from THetA2, and its log2 value is recalculated from that copy number.
+Segments on the sex chromosomes are omitted, as are segments for which THetA2 reports no copy number, so there may be fewer segments than were originally found by CNVkit.
+These files can be plotted, or converted to other formats using the :ref:`export` command, like any other .cns file.
 
 
 Adjusting copy ratios and segments for normal cell contamination
@@ -227,40 +220,33 @@ Adjusting copy ratios and segments for normal cell contamination
 
 CNVkit's :ref:`call` command uses an estimate of tumor fraction (from
 any source) to directly rescale segment log2 ratio values, and SNV b-allele
-frequencies if present, to the value that would be seen a completely pure,
+frequencies if present, to the values that would be seen in a completely pure,
 uncontaminated sample. Example with tumor purity of 60% and a male reference::
 
     cnvkit.py call -m none Sample.cns --purity 0.6 -y -o Sample.call.cns
 
-To use the purity and tumor ploidy estimated by the :ref:`purity` command, give
+To use the purity and tumor ploidy estimated by the :ref:`purity <purity>` command, give
 its output file to ``--purity-file`` instead of using ``--purity``. Estimates from
 another program can be used in the same way, in a tab-separated table with the
 columns ``purity`` and ``ploidy``::
 
     cnvkit.py call -m none Sample.cns --purity-file Sample.purity.tsv -y -o Sample.call.cns
 
-The :ref:`call` command can also convert the segmented log2 ratio estimates to
-absolute integer copy numbers. If the tumor cell fraction is known confidently,
-use the ``-m clonal`` method to round the log2 ratios to the nearest integer
-copy number. Alternatively, the ``-m threshold`` method applies hard thresholds
-(if the ploidy is outside 1.9 to 2.1 and ``-t`` is not given, it also rounds to the
-nearest integer). Note that rescaling for purity is optional; either way, integer
-copy numbers are emitted unless the ``-m none`` option is used to skip it.
+Unless ``-m none`` is used, the command also assigns absolute integer copy numbers.
+If the tumor cell fraction is known confidently, use the ``-m clonal`` method, which rounds to the nearest integer; otherwise, the default ``-m threshold`` method applies fixed cutoffs.
+Rescaling for purity is optional with either method.
+See :ref:`call_methods` for both methods and for the default cutoffs.
 
 ::
 
     cnvkit.py call -m clonal Sample.cns -y --purity 0.65 -o Sample.call.cns
-    # Or, if already rescaled (without a --purity-file of ploidy other than 2)
-    cnvkit.py call -m clonal Sample.call.cns -y -o Sample.call.cns
+    # Or, if the log2 ratios were already rescaled with '-m none', as above
+    # (but not with a --purity-file that has a tumor ploidy other than 2)
+    cnvkit.py call -m clonal Sample.call.cns -y -o Sample.clonal.cns
     # With CNVkit's default cutoffs
     cnvkit.py call -m threshold Sample.cns -y -o Sample.call.cns
     # Or, using a custom set of cutoffs
     cnvkit.py call -t=-1.1,-0.4,0.3,0.7 Sample.cns -y -o Sample.call.cns
-
-Absolute copy number is floored at 0: for a deeply deleted segment in a
-low-purity sample, the purity-rescaling formula can extrapolate to a negative
-value, which is reported as a homozygous deletion (copy number 0) rather than a
-nonsensical negative count.
 
 
 Export integer copy numbers as BED or VCF

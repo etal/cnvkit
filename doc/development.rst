@@ -117,14 +117,14 @@ checks automatically before each commit. The configuration lives in
 What gets checked
 ~~~~~~~~~~~~~~~~~
 
-On every ``git commit``:
+On every ``git commit``, and again on ``git push``:
 
 1. **Ruff linting** -- style (PEP 8), common bugs, unused imports/variables,
    and modern Python idioms (pyupgrade)
 2. **Ruff formatting** -- Black-compatible auto-formatting
 3. **Bandit** -- scans for common security issues
 4. **File hygiene** -- trailing whitespace, end-of-file newline, YAML/TOML
-   syntax, merge-conflict markers, and large files (>1 MB)
+   syntax, merge-conflict markers, and large files (>5 MB)
 
 When a hook fails, the commit is blocked. Formatting and whitespace issues are
 auto-fixed in place -- review the changes with ``git diff``, ``git add`` them,
@@ -178,7 +178,7 @@ Key conventions:
 - Use pytest, not unittest
 - Subprocess calls are allowed for bioinformatics tools (samtools, R, etc.)
 - Use descriptive variable names (e.g. ``bam_fname`` for file paths)
-- Each command has a ``_cmd_*()`` function for CLI parsing and a ``do_*()``
+- Each command has a ``_cmd_*()`` function for CLI parsing, and most have a ``do_*()``
   function for the core logic / Python API
 
 See ``CLAUDE.md`` for the full architecture notes and modern-Python style rules.
@@ -241,7 +241,8 @@ Before opening a PR, confirm:
 - Code is formatted (``make format``)
 - Pre-commit hooks pass
 - Documentation is updated (if needed)
-- A changelog entry is added (for user-facing changes)
+- The pull request description states any change to numerical output or file formats,
+  since the release notes are written from it
 
 
 Building distributions

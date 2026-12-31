@@ -513,14 +513,15 @@ P_batch.add_argument(
     "-c",
     "--count-reads",
     action="store_true",
-    help="""Get read depths by counting read midpoints within each bin. (An alternative
-            algorithm).""",
+    help="""Get read depths by counting the bases that each read aligns within each
+            bin, instead of using a samtools pileup.""",
 )
 P_batch.add_argument(
     "--drop-low-coverage",
     action="store_true",
-    help="""Drop very-low-coverage bins before segmentation to avoid false-positive
-            deletions in poor-quality tumor samples.""",
+    help="""Ignore very-low-coverage bins in segmentation and in the segment
+            statistics, to avoid false-positive deletions in poor-quality tumor
+            samples.""",
 )
 add_processes(P_batch)
 add_min_mapq(P_batch)
@@ -918,8 +919,8 @@ P_autobin.add_argument(
     "-g",
     "--access",
     metavar="FILENAME",
-    help="""Sequencing-accessible genomic regions, or exons to use as possible targets
-            (e.g. output of refFlat2bed.py). For bedGraph input, read depth is
+    help="""Sequencing-accessible genomic regions, as output by the 'access' command.
+            For bedGraph input, read depth is
             measured in these regions for 'wgs' (required) and outside the targets
             for the 'hybrid' antitarget bin size.""",
 )
@@ -1037,8 +1038,8 @@ P_coverage.add_argument(
     "-c",
     "--count",
     action="store_true",
-    help="""Get read depths by counting read midpoints within each bin.
-            (An alternative algorithm).""",
+    help="""Get read depths by counting the bases that each read aligns within each
+            bin, instead of using a samtools pileup.""",
 )
 add_min_mapq(P_coverage)
 add_no_overlap(P_coverage)
@@ -1482,7 +1483,7 @@ P_segment_vcf.add_argument(
     "-i",
     "--sample-id",
     help="""Specify the name of the sample in the VCF (-v/--vcf) to use for b-allele
-            frequency extraction and as the default plot title.""",
+            frequency extraction.""",
 )
 add_snp_vcf_args(P_segment_vcf)
 
@@ -1587,7 +1588,7 @@ P_call.add_argument(
     "--center-at",
     type=float,
     help="""Subtract a constant number from all log2 ratios. For "manual" re-centering,
-            in case the --center option gives unsatisfactory results.)""",
+            in case the --center option gives unsatisfactory results.""",
 )
 P_call.add_argument(
     "--filter",
@@ -1600,11 +1601,11 @@ P_call.add_argument(
         "ci",
         "sem",
     ),
-    help="""Neutralize uncertain segments and merge them with adjacent segments.
-            'ci' and 'sem' set segments whose confidence interval overlaps zero
-            to neutral, then merge adjacent neutrals. 'cn' merges adjacent
-            segments with copy-neutral CN (expected ploidy). 'ampdel' drops
-            segments that are not amplifications or deletions.""",
+    help="""Merge or drop segments that do not support a copy number change.
+            'ci' and 'sem' merge adjacent segments whose confidence intervals
+            overlap zero. 'cn' merges adjacent segments with copy-neutral CN
+            (expected ploidy). 'ampdel' keeps only segments with 0 copies or
+            with 5 or more.""",
 )
 P_call.add_argument(
     "--merge",
@@ -1662,8 +1663,8 @@ P_call.add_argument(
 P_call.add_argument(
     "--drop-low-coverage",
     action="store_true",
-    help="""Drop very-low-coverage bins before segmentation to avoid false-positive
-            deletions in poor-quality tumor samples.""",
+    help="""Ignore very-low-coverage rows when calculating the center for --center.
+            The rows remain in the output.""",
 )
 add_sample_sex(P_call)
 add_haploid_x_reference(P_call)
@@ -2066,11 +2067,10 @@ P_scatter_vcf.add_argument(
     choices=("het", "with-loh", "with-somatic", "all"),
     default="het",
     help="""Which SNV subsets to plot in the VAF panel. ``het`` (default) shows only
-            heterozygous germline SNPs, as in earlier releases.
-            ``with-loh`` overlays tumor-homozygous loci as LOH evidence;
-            ``with-somatic`` overlays SOMATIC-flagged loci;
-            ``all`` overlays both. The segment-overlay (mean-VAF) trend still
-            uses only the het subset, so the BAF math is unchanged.""",
+            heterozygous germline SNPs. ``with-loh`` overlays tumor-homozygous loci
+            as LOH evidence; ``with-somatic`` overlays SOMATIC-flagged loci; ``all``
+            overlays both. The median VAF of each segment is always calculated from
+            the heterozygous SNPs only.""",
 )
 add_snp_vcf_args(P_scatter_vcf, short_min_depth=True)
 
@@ -2885,7 +2885,7 @@ P_bintest.add_argument(
     "--alpha",
     type=float,
     default=0.005,
-    help="Significance threhold. [Default: %(default)s]",
+    help="Significance threshold. [Default: %(default)s]",
 )
 P_bintest.add_argument(
     "-t",
@@ -3388,8 +3388,9 @@ P_export_theta.add_argument(
     "-r",
     "--reference",
     help="""Reference copy number profile (.cnn), or normal-sample bin-level log2 copy
-            ratios (.cnr). Use if the tumor_segment input file does not contain a
-            "weight" column.""",
+            ratios (.cnr), to calculate the normal read counts. Recommended.
+            [Default: estimate them from the segment weights, probe counts or
+            sizes]""",
 )
 P_export_theta.add_argument(
     "-o", "--output", metavar="FILENAME", help="Output file name."
@@ -3401,15 +3402,14 @@ P_extheta_vcf = P_export_theta.add_argument_group(
 P_extheta_vcf.add_argument(
     "-v",
     "--vcf",
-    help="""VCF file containing SNVs observed in both the tumor and normal samples.
-            Tumor sample ID should match the `tumor_segment` filename or be specified
-            with -i/--sample-id.""",
+    help="""VCF file containing SNVs observed in both the tumor and normal samples.""",
 )
 P_extheta_vcf.add_argument(
     "-i",
     "--sample-id",
     help="""Specify the name of the tumor sample in the VCF (given with -v/--vcf).
-            [Default: taken the tumor_segment file name]""",
+            [Default: the tumor sample declared in the VCF header, or else the
+            first sample]""",
 )
 add_snp_vcf_args(P_extheta_vcf, short_min_depth=True)
 

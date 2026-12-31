@@ -2,7 +2,7 @@ Whole-genome sequencing and targeted amplicon capture
 =====================================================
 
 CNVkit is primarily designed for use on **hybrid capture** sequencing data,
-where off-target reads are present and can be used improve copy number
+where off-target reads are present and can be used to improve copy number
 estimates. However, CNVkit can also be used on **whole-genome sequencing** (WGS)
 and **targeted amplicon sequencing** (TAS) datasets by using alternative
 command-line options.
@@ -28,7 +28,17 @@ annotation database is recommended to label genes in the outputs::
     cnvkit.py batch Sample1.bam Sample2.bam -n Control1.bam Control2.bam \
             -m wgs -f hg38.fasta --annotate data/refFlat_hg38.txt
 
-To speed up and/or improve the accuracy of WGS analyses, try any or all of the
+Compared with hybrid capture, the ``batch --method wgs`` option
+
+- chooses the average bin size as 50,000 divided by the average read depth of the
+  normal samples, for example about 1700 bases at 30x, or 5000 bases for a flat
+  reference;
+- uses a smaller threshold in the ``cbs`` and ``haar`` segmentation methods, 1e-6 (see
+  :ref:`segment`); and
+- turns off the "edge" bias correction (the ``--no-edge`` option of the
+  :ref:`reference` and :ref:`fix` commands).
+
+To speed up and/or improve the accuracy of WGS analyses further, try any or all of the
 following:
 
 - Instead of analyzing the whole genome, use the "target" BED file
@@ -36,19 +46,10 @@ following:
   from the `UCSC Genome Browser <https://genome.ucsc.edu/cgi-bin/hgTables>`_, for
   example. Or keep the whole genome but bin it coarsely between genes, as
   described below.
-- Increase the "target" average bin size (``--target-avg-size``), e.g. to at
-  least 1000 bases for 30x coverage, or proportionally more for lower-coverage
-  sequencing.
-- Specify a smaller p-value threshold (``segment -t``). For the CBS method,
-  ``1e-6`` may work well. Or, try the ``hmm`` segmentation method.
+- Increase the "target" average bin size (``--target-avg-size``).
+- Try the ``hmm`` segmentation method (``--segment-method hmm``).
 - Use the ``-p/--processes`` option in the :ref:`batch`, :ref:`coverage` and
-  :ref:`segment` commands to ensure all available CPUs are used.
-- Ensure you are using the most recent version of CNVkit. Each release includes
-  some performance improvements.
-- Turn off the "edge" bias correction in the :ref:`reference` and :ref:`fix`
-  commands (`--no-edge`).
-
-The ``batch -m wgs`` option does all of these except the first automatically.
+  :ref:`segment` commands to use more than one CPU; ``-p 0`` uses all available CPUs.
 
 Coarser bins between genes
 ``````````````````````````
@@ -123,11 +124,12 @@ Each subsequent job analyzes one tumor sample against the finished reference::
             -d cohort/Sample1 -p 8
 
 Submit one such job per tumor sample. The jobs are independent -- each reads
-the reference and writes only outputs named after its own sample, the full set
+the reference and writes to its own output directory, the full set of outputs
 being listed under :ref:`batch` -- so they can be run in any order and on
 separate nodes. Pass ``-m wgs`` to these jobs as well: the sequencing method
 selects the WGS bias corrections and segmentation threshold for the sample, and
-is not recorded in the reference file. The options that construct a reference,
+is not recorded in the reference file. The same applies to ``-y``, if the reference
+was built with it. The options that construct a reference,
 including ``-n``, ``-t``, ``--annotate`` and ``--target-avg-size``, are rejected
 when ``-r`` is given.
 
@@ -142,8 +144,8 @@ Two practical points:
   mid-write.
 - ``-p``/``--processes`` parallelizes work within a single job, across the CPUs
   of the node it lands on; it does not distribute work between nodes. ``-p 0``
-  uses every CPU the job is permitted to use, honoring the CPU affinity or
-  cgroup limits imposed by the scheduler.
+  uses every CPU the job is permitted to use, honoring the CPU affinity set by the
+  scheduler.
 
 ``batch`` does not checkpoint. It keeps no run state between invocations and
 does not skip a step whose output file already exists, so re-running a sample
@@ -178,21 +180,24 @@ only on-target coverages and excluding all off-target regions from the analysis.
 The ``batch -m amplicon`` option uses the given targets to infer coverage,
 ignoring off-target regions::
 
-    cnvkit.py batch -m amplicon -t targets.bed *.bam
+    cnvkit.py batch Sample*.bam -n Control*.bam -m amplicon -t targets.bed
 
-Equivalently::
+The steps up to the bin-level copy ratios are equivalent to::
 
     cnvkit.py target targets.bed --split -o targets.split.bed
     # For each sample
     cnvkit.py coverage Sample.bam targets.split.bed -p 0 -o Sample.targetcoverage.cnn
-    cnvkit.py reference *.targetcoverage.cnn --no-edge -o ref-tas.cnn
-    cnvkit.py fix Sample.targetcoverage.cnn -r ref-tas.cnn --no-edge
+    # With all control samples
+    cnvkit.py reference Control*.targetcoverage.cnn --no-edge -o ref-tas.cnn
+    # For each test sample
+    cnvkit.py fix Sample.targetcoverage.cnn -r ref-tas.cnn --no-edge -o Sample.cnr
+
+The remaining steps, starting with segmentation, are those listed under :ref:`batch`.
 
 This approach does not collect any copy number information between targeted
 regions, so it should only be used if you have in fact prepared your samples
-with a targeted amplicon sequencing protocol. It also does not attempt to
-further normalize each amplicon at the gene level, though this may be addressed
-in a future version of CNVkit.
+with a targeted amplicon sequencing protocol. It also does not
+further normalize each amplicon at the gene level.
 
 .. note::
     **Do not mark duplicates** in the BAM files for samples sequenced by this
@@ -200,8 +205,8 @@ in a future version of CNVkit.
 
     Picard MarkDuplicates, samtools rmdup, *et al.* are designed to flag
     possible PCR duplicates (originally for WGS datasets, but also useful for
-    hybrid capture). Variant callers like GATK and CNVkit will ignore those
-    reads in their internal calculations, considering these reads to be
+    hybrid capture). CNVkit, like variant callers such as GATK, ignores those
+    reads in its calculations, considering these reads to be
     non-independent measurements. (`This SeqAnswers thread
     <https://www.seqanswers.com/forum/bioinformatics/bioinformatics-aa/5774-removing-duplicates-is-it-really-necessary>`_
     has details and background).

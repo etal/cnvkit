@@ -13,7 +13,7 @@ List the targeted genes in which a segmentation breakpoint occurs.
     cnvkit.py breaks Sample.cnr Sample.cns
 
 This helps to identify genes in which (a) an unbalanced fusion or other
-structural rearrangement breakpoint occured, or (b) CNV calling is
+structural rearrangement breakpoint occurred, or (b) CNV calling is
 simply difficult due to an inconsistent copy number signal.
 
 The output is a text table of tab-separated values, which is amenable to further
@@ -32,15 +32,19 @@ Columns:
 
 - *gene*, *chromosome* -- as in .cns (see :ref:`cnxformat`), the gene where
   the breakpoint occurs and the chromosome it lies on.
-- *location* -- the ``end`` of the segment to the left of the breakpoint, and
-  ``start`` of the segment to the right.
-- *change* -- the difference in ``log2`` values between the adjacent segments.
+- *location* -- the ``end`` coordinate of the segment to the left of the breakpoint.
+- *change* -- the ``log2`` value of the segment to the right of the breakpoint, minus
+  that of the segment to the left.
 - *probes_left*, *probes_right* -- the number of bins on each side of the
   breakpoint within the gene. (Not the same as the number of bins supporting
   each segment; just the portion within the gene.) These are the same bins
   :ref:`genemetrics` counts in its *probes* column, without ``-s``, including
   any off-target or placeholder bins the gene's run absorbs, so the two add up
   to it.
+
+Breakpoints with more bins on their smaller side are listed first.
+The ``-m``/``--min-probes`` option sets the number of bins required on each side (1 by
+default).
 
 For example, to get a list of the names of genes that contain a possible copy
 number breakpoint (e.g. unbalanced translocation)::
@@ -54,7 +58,7 @@ number breakpoint (e.g. unbalanced translocation)::
 ---------------
 
 Identify targeted genes with copy number gain or loss above or below a
-threshold. (Formerly called ``gainloss``.)
+threshold. (The command name ``gainloss`` is accepted as a deprecated alias.)
 
 ::
 
@@ -89,7 +93,8 @@ With segments (``-s``):
 
 - *log2*: The log2 ratio value of the segment covering the gene, i.e. weighted
   mean of all bins covered by the whole segment, not just this gene.
-- *depth*, *weight*, *probes*, *low_probes*: As above.
+- *depth*, *weight*, *probes*, *low_probes*: As above, counting only the gene's bins
+  within the segment.
 - *segment_weight*: The sum of the weights of the bins supporting the segment.
 - *segment_probes*: The number of probes supporting the segment.
 - Any other columns of the .cns file, such as *cn* or *ci_lo*, are copied from
@@ -99,20 +104,11 @@ With segments (``-s``):
   intervals calculated by :ref:`batch` are 50% confidence intervals, while the
   default of ``genemetrics --ci`` is 95%.
 
-Versions 0.9.13 and 0.9.14 of CNVkit wrote the segment's value in place of the
-gene's if a requested statistic was already a column of the .cns file.
-
 On chromosome X, *log2* is adjusted by 1 if the sample's sex does not match the
 ploidy of X in the reference. The averages and intervals copied from the .cns
-file are adjusted in the same way, but a *p_ttest* column is not. Versions of
-CNVkit before 0.9.15 adjusted only *log2*. If ``--diploid-parx-genome`` is given,
-bins and segments that lie within the pseudoautosomal regions are not adjusted
-(see :doc:`sex`).
-
-Versions of CNVkit before 0.9.15 wrote no *low_probes* column, so every column
-after *probes* was one position to the left, and ``--drop-low-coverage`` did
-not apply to the statistics requested with ``--mean``, ``--ci`` and the other
-statistic options.
+file are adjusted in the same way, but a *p_ttest* column is not. If
+``--diploid-parx-genome`` is given, bins and segments that lie within the
+pseudoautosomal regions are not adjusted (see :doc:`sex`).
 
 The ``-t``/``--threshold`` and ``-m``/``--min-probes`` options are used to
 control which genes are reported:
@@ -134,24 +130,33 @@ correctly; otherwise, a large number of spurious gains or losses may be
 reported.
 
 .. note:: Where more than one segment overlaps the gene, i.e. if the gene
-    contains a breakpoint, each segment's value will be reported as a separate
-    row for the same gene. If a large-scale CNA covers multiple genes, each of
-    those genes will be listed individually.
+    contains a breakpoint, each segment that passes the ``-t`` and ``-m`` filters is
+    reported as a separate row for the same gene. If a large-scale CNA covers
+    multiple genes, each of those genes will be listed individually.
 
 The output is a text table of tab-separated values, like that of :ref:`breaks`.
 Continuing the Unix example, we can try ``genemetrics`` both with and without the
 segment files, take the intersection of those as a list of "trusted" genes, and
 visualize each of them with :ref:`scatter`::
 
-    cnvkit.py genemetrics -y Sample.cnr -s Sample.cns | tail -n+2 | cut -f1 | sort > segment-genes.txt
-    cnvkit.py genemetrics -y Sample.cnr | tail -n+2 | cut -f1 | sort > ratio-genes.txt
+    cnvkit.py genemetrics Sample.cnr -s Sample.cns | tail -n+2 | cut -f1 | sort -u > segment-genes.txt
+    cnvkit.py genemetrics Sample.cnr | tail -n+2 | cut -f1 | sort -u > ratio-genes.txt
     comm -12 ratio-genes.txt segment-genes.txt > trusted-genes.txt
     for gene in `cat trusted-genes.txt`
     do
         cnvkit.py scatter -s Sample.cn{s,r} -g $gene -o Sample-$gene-scatter.pdf
     done
 
-(The point is that it's possible.)
+Versions of CNVkit before 0.9.15 differ from the description above:
+
+- There was no *low_probes* column, so every column after *probes* was one position to
+  the left.
+- ``--drop-low-coverage`` did not apply to the statistics requested with ``--mean``,
+  ``--ci`` and the other statistic options.
+- On chromosome X, only *log2* was adjusted, not the averages and intervals copied from
+  the .cns file.
+- In versions 0.9.13 and 0.9.14, the segment's value was written in place of the gene's
+  if a requested statistic was already a column of the .cns file.
 
 
 .. _sex:
@@ -160,8 +165,9 @@ visualize each of them with :ref:`scatter`::
 -------
 
 Guess samples' chromosomal sex from the relative coverage of chromosomes X and Y.
-A table of the sample name (derived from the filename), inferred sex (string
-"Female" or "Male"), and log2 ratio value of chromosomes X and Y is printed.
+The output is a table with the columns *sample* (the file name as given), *sex*
+("Female", "Male", or "Unknown" if it cannot be determined), and *X_logratio* and
+*Y_logratio*, the log2 ratios of chromosomes X and Y relative to the autosomes.
 
 ::
 
@@ -178,17 +184,18 @@ the X and Y chromosomes::
 
     cnvkit.py sex reference.cnn Sample.targetcoverage.cnn Sample.antitargetcoverage.cnn
 
-The output looks like this, where columns are filename, inferred sex, and
-ratio of chromosome X and Y log2 coverages relative to autosomes::
+The output looks like this::
 
-    cnv_reference.cnn	Female	-0.176	-1.061
-    Sample.targetcoverage.cnn	Female	-0.0818	-12.471
-    Sample.antitargetcoverage.cnn	Female	-0.265	-15.139
+    sample	sex	X_logratio	Y_logratio
+    reference.cnn	Female	-0.176	-1.06
+    Sample.targetcoverage.cnn	Female	-0.0818	-12.5
+    Sample.antitargetcoverage.cnn	Female	-0.265	-15.1
 
-If the ``-y`` option was not specified when constructing the reference (e.g.
-``cnvkit.py batch ...``), then you have a female reference, and in the final
-plots you will see chrX with neutral copy number in female samples and around -1
-log2 ratio in male samples.
+If the ``-y`` option was not specified when constructing the reference, then you have
+a female reference. In the .cnr and .cns files and in :ref:`scatter` plots,
+chromosome X then has a log2 ratio near 0 in female samples and near -1 in male
+samples; :ref:`diagram` and :ref:`heatmap` adjust it to the sample's sex by default
+(see :doc:`sex`).
 
 
 .. _metrics:
@@ -208,6 +215,7 @@ For a single sample::
 
 (Note that the order of arguments and options matters here, unlike the other
 commands: Everything after the ``-s`` flag is treated as a segment dataset.)
+Without ``-s``, the deviations are measured from the median of each chromosome.
 
 Multiple samples can be processed together to produce a table::
 
@@ -249,7 +257,8 @@ The output table shows for each sample:
   (IQR) -- another robust measure that is easy to understand.
 - Tukey's `biweight midvariance
   <https://www.itl.nist.gov/div898/software/dataplot/refman2/auxillar/biwmidv.htm>`_
-  -- a robust and efficient measure of spread.
+  -- a robust and efficient measure of spread. The value reported is its square root,
+  which is on the same scale as the standard deviation.
 
 Note that many small segments will fit noisy data better, shrinking the
 residuals used to calculate the other estimates of spread, even if many of the
@@ -272,12 +281,15 @@ be trusted.
 ``segmetrics``
 --------------
 
-Calculate summary statistics of the residual bin-level log2 ratio estimates
-from the segment means, similar to the existing :ref:`metrics` command, but for each
-segment individually.
+Calculate summary statistics of the bin-level log2 ratios within each segment.
+The measures of spread are calculated from the deviations of the bins from the
+segment's log2 value, as in the :ref:`metrics` command; the other statistics are
+calculated from the log2 ratios of the bins themselves.
 
 Results are output in the same format as the CNVkit segmentation file (.cns),
-with the stat names and calculated values printed in additional columns.
+with the stat names and calculated values printed in additional columns. Unless
+``-o`` is given, the output file is named after the segment file, e.g.
+``Sample.segmetrics.cns``. At least one statistic must be requested.
 
 ::
 

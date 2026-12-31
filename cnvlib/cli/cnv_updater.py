@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Update .cnn/.cnr files from older CNVkit versions to match current defaults.
+"""Update coverage files (.cnn) from older CNVkit versions to match current defaults.
 
 CNVkit v0.8.0 and later uses a 'depth' column in the *.targetcoverage.cnn and
 *.antitargetcoverage.cnn files produced by the 'coverage' command.
