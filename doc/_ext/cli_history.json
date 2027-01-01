@@ -206,7 +206,7 @@
     "Log2 ratios are centered on the median of the chromosome medians instead of the median of all bins."
    ],
    "reference, batch": [
-    "The biweight location and midvariance are calculated correctly, which changes the ``log2`` and ``spread`` columns of a reference built from several samples, and the log2 ratios and bin weights derived from it."
+    "The biweight location and midvariance are calculated correctly, which changes the ``log2`` and ``spread`` columns."
    ],
    "metrics, segmetrics": [
     "The biweight midvariance is calculated correctly, which changes the ``bivar`` statistic."
@@ -218,7 +218,7 @@
     "The columns are named ``gene``, ``chromosome``, ``location``, ``change``, ``probes_left`` and ``probes_right``."
    ],
    "call": [
-    "``--center`` applies the chosen estimator to each chromosome and then to the results, instead of to all bins at once.",
+    "``--center`` applies the estimator to each chromosome, then to the results.",
     "This command replaces ``rescale``, which was removed.",
     "``cn1`` is the larger of the two allele-specific copy numbers, and both are 0 if the total copy number is 0."
    ],
@@ -226,7 +226,7 @@
     "This command replaces ``loh``, which was removed."
    ],
    "genemetrics": [
-    "The output has one row per named gene, and its columns have lowercase names, such as ``gene`` and ``log2``."
+    "The output has one row per named gene, and lowercase column names."
    ],
    "segmetrics": [
     "The columns of statistics have lowercase names, such as ``stdev`` and ``ci_lo``."
@@ -236,7 +236,7 @@
     "Bins of low coverage are included, unless ``--drop-low-coverage`` is given."
    ],
    "import-picard": [
-    "Log2 ratios are calculated from the ``normalized_coverage`` column instead of the ``mean_coverage`` column, which is now written to the ``depth`` column."
+    "Log2 ratios are calculated from ``normalized_coverage`` instead of ``mean_coverage``, which is written to the ``depth`` column."
    ],
    "import-seg": [
     "Start positions are converted from 1-based to 0-based coordinates."
@@ -274,14 +274,14 @@
     "The average size of off-target bins is 150000 instead of 100000, unless it is given."
    ],
    "coverage, fix, segment, call, segmetrics, batch, diagram, scatter, heatmap, import-theta, export bed, export seg, export vcf, export theta, export cdt, export jtv": [
-    "The sample name keeps any periods in the name of the input file; only the extension is removed. This changes default file names, plot titles and sample columns."
+    "The sample name keeps any periods in the file name; only the extension is removed."
    ],
    "target, batch": [
     "With ``--annotate``, a bin is labeled with all genes that overlap it."
    ],
    "segment": [
-    "With the methods ``cbs`` and ``flasso``, segments no longer start one base too early. In 0.8.0 and 0.8.1, they did.",
-    "With ``--vcf``, the output no longer has ``cn1`` and ``cn2`` columns; use ``call`` to obtain them."
+    "Fixed segments that start one base too early with ``cbs`` and ``flasso``, present since 0.8.0.",
+    "With ``--vcf``, the ``cn1`` and ``cn2`` columns are written only by ``call``."
    ],
    "export theta, import-theta": [
     "Sex chromosomes are excluded."
@@ -336,7 +336,7 @@
    "genemetrics --gender": false,
    "export bed --gender": false,
    "export vcf --gender": false,
-   "sex": "Renamed from ``gender``, which is still accepted. The output column ``gender`` is renamed to ``sex`` as well."
+   "sex": "The command and its output column are renamed from ``gender``, which is still accepted as a command."
   }
  },
  "0.8.5": {
@@ -355,10 +355,10 @@
   },
   "behavior": {
    "access, antitarget, batch": [
-    "Accessible and off-target regions are no longer lost when other regions are subtracted from them. In 0.8.2 to 0.8.4, some were."
+    "Fixed the loss of some accessible and off-target regions, present since 0.8.2."
    ],
    "export cdt": [
-    "The output is in CDT format. Earlier versions wrote the JTV format."
+    "The output is in CDT format instead of JTV."
    ],
    "export seg": [
     "Start positions are 1-based."
@@ -378,17 +378,17 @@
   "notes": {
    "call --center": "``--center`` can be given without a value, to use the median.",
    "scatter --background-marker": false,
-   "batch --split": "Removed ``--split``, which had no effect from 0.8.0 on."
+   "batch --split": "Removed ``--split``."
   },
   "behavior": {
    "antitarget, batch": [
-    "Off-target bins are labeled ``Antitarget`` instead of ``Background``, which is still accepted in input files."
+    "Off-target bins are labeled ``Antitarget`` instead of ``Background``."
    ],
    "call, export nexus-ogt": [
-    "With paired tumor and normal samples in a VCF, allele frequencies are no longer normalized by the TumorBoost method, which was introduced in 0.8.0."
+    "Allele frequencies of paired samples are no longer normalized by the TumorBoost method."
    ],
    "segment": [
-    "With paired tumor and normal samples in a VCF, the ``baf`` column is no longer normalized by the TumorBoost method."
+    "Allele frequencies of paired samples are no longer normalized by the TumorBoost method."
    ],
    "call": [
     "``--filter ampdel`` removes segments that are neither deep deletions nor amplifications."
@@ -418,9 +418,9 @@
   },
   "behavior": {
    "segment": [
-    "With the method ``haar``, chromosome arms are segmented separately, as they already were with ``cbs``.",
+    "With the method ``haar``, chromosome arms are segmented separately.",
     "The ``cbs`` method uses the R package DNAcopy instead of PSCBS.",
-    "``--processes`` can be given without a value, to use all available CPUs. In 0.8.3 to 0.9.0, this stopped with an error."
+    "Fixed the error if ``--processes`` is given without a value, present since 0.8.3."
    ],
    "batch": [
     "Segmentation uses the R package DNAcopy instead of PSCBS."
@@ -477,14 +477,15 @@
    ],
    "batch": [
     "With ``--method wgs``, the calculation of the bin size considers only accessible regions.",
-    "With ``--method wgs`` and neither ``--targets`` nor ``--access``, contigs that are not named as a number, X or Y are excluded."
+    "With ``--method wgs``, if no regions are given, contigs that are not named as a number, X or Y are excluded."
    ],
    "segment, batch": [
-    "A chromosome is divided into arms only if each arm has at least 50 bins, instead of 10.",
-    "Outliers are detected relative to a Savitzky-Golay trend line, which can change segments."
+    "A chromosome is divided into arms only if each has at least 50 bins, instead of 10.",
+    "Outliers are detected relative to a Savitzky-Golay trend line."
    ],
    "genemetrics": [
-    "The number of bins of a gene is in the column ``n_bins`` instead of ``probes``. With ``--segment``, the columns ``segment_weight`` and ``segment_probes`` describe its segment."
+    "The column ``probes`` is renamed to ``n_bins``.",
+    "With ``--segment``, the output has ``segment_weight`` and ``segment_probes`` columns."
    ],
    "export seg": [
     "Chromosome names are written unchanged, unless ``--enumerate-chroms`` is given."
@@ -506,7 +507,8 @@
     "With the methods ``haar`` and ``flasso``, the default significance threshold is 0.0001, instead of 0.001 and 0.005."
    ],
    "import-rna": [
-    "The command works, and ``--normal`` takes effect. In 0.9.2 and 0.9.3, it stopped with an error."
+    "Fixed the error that stopped the command, present since 0.9.2.",
+    "``--normal`` takes effect."
    ]
   }
  },
@@ -521,10 +523,10 @@
   },
   "behavior": {
    "batch": [
-    "``--rscript-path`` takes effect. In 0.9.4 and 0.9.5, it was accepted but ignored."
+    "``--rscript-path`` takes effect."
    ],
    "access, antitarget, batch": [
-    "Only contigs whose names mark them as alternate, unplaced or mitochondrial are excluded. Earlier versions excluded every contig that was not named as a number, X or Y."
+    "Contigs are excluded only if their names mark them as alternate, unplaced or mitochondrial."
    ]
   }
  },
@@ -548,18 +550,18 @@
   },
   "behavior": {
    "batch": [
-    "This command also writes the files ``*.call.cns`` and ``*.bintest.cns``, and confidence intervals in the ``*.cns`` file.",
+    "The command also writes ``*.call.cns`` and ``*.bintest.cns`` files, and confidence intervals in the ``*.cns`` file.",
     "``--scatter`` writes PNG files instead of PDF."
    ],
    "fix, batch": [
-    "Bin weights are calculated mainly from the spread in the reference, if it was built from several samples.",
+    "Bin weights depend mainly on the spread in the reference, if it was built from several samples.",
     "Bins with a GC content below 0.3 or above 0.7 are excluded."
    ],
    "reference, batch": [
     "With ``--male-reference``, the sex of each sample is inferred correctly."
    ],
    "segment": [
-    "With ``--vcf``, segments are divided by allele frequency with a hidden Markov model instead of the Haar method."
+    "With ``--vcf``, a hidden Markov model divides segments by allele frequency, instead of the Haar method."
    ]
   }
  },
@@ -570,7 +572,7 @@
   },
   "behavior": {
    "fix, batch": [
-    "Without off-target bins, as with ``batch --method wgs`` or ``amplicon``, each bin is compared with the same bin of the reference. In 0.9.7, most bins were compared with another bin, and some rows had no ``log2`` and ``weight``."
+    "Fixed the comparison of bins with other bins of the reference in samples without off-target bins, present since 0.9.7."
    ]
   }
  },
@@ -581,7 +583,7 @@
   },
   "behavior": {
    "genemetrics, diagram": [
-    "Genes on chromosomes other than the first are included correctly. In 0.9.7 and 0.9.8, they were missing or were given the values of other bins."
+    "Fixed genes that are missing or have the values of other bins, present since 0.9.7."
    ],
    "genemetrics": [
     "The column ``n_bins`` is renamed to ``probes``."
@@ -628,7 +630,7 @@
   },
   "behavior": {
    "reference": [
-    "``--sample-sex`` takes effect. In 0.9.1 to 0.9.10, every sample was treated as male if this option was given."
+    "Fixed ``--sample-sex``, which treated every sample as male since 0.9.1."
    ]
   }
  },
@@ -646,20 +648,20 @@
    "segmetrics --smooth-bootstrap": "value default=10"
   },
   "notes": {
-   "segmetrics --smooth-bootstrap": "``--smooth-bootstrap`` takes a number of bins instead of being a flag, and smoothing is the default for segments of 10 bins or fewer."
+   "segmetrics --smooth-bootstrap": "``--smooth-bootstrap`` takes a number of bins, and smoothing is the default for segments of 10 bins or fewer."
   },
   "behavior": {
    "batch, coverage": [
     "Files of per-base depth in bedGraph format are accepted in place of BAM files."
    ],
    "reference, fix, batch, import-rna": [
-    "For bias correction, bins with an equal GC content, or another equal source of bias, are shuffled differently, which changes log2 ratios."
+    "Bias correction shuffles bins of equal GC content, or other equal traits, differently, which changes log2 ratios."
    ],
    "genemetrics": [
-    "The options for statistics, such as ``--ci``, take effect. In 0.9.2 to 0.9.12, they were accepted but ignored."
+    "The options for statistics, such as ``--ci``, take effect."
    ],
    "genemetrics, diagram": [
-    "Each gene includes only its own bins. In 0.9.9 to 0.9.12, the bin after it was also counted."
+    "Fixed the extra bin that was counted in each gene, present since 0.9.9."
    ],
    "segmetrics": [
     "Confidence intervals of segments with more than 10 bins have a correction for bias and skewness (BCa)."
@@ -712,27 +714,29 @@
   },
   "behavior": {
    "batch": [
-    "With ``--method hybrid``, bin sizes that are not given are calculated from the sequencing depth of the normal samples.",
+    "With ``--method hybrid``, bin sizes that are not given are calculated from the depth of the normal samples.",
     "The copy numbers in the ``*.call.cns`` file take account of ``--male-reference`` and the sex of the sample."
    ],
    "call, batch": [
-    "``--filter ci``, which ``batch`` uses, merges only adjacent segments whose intervals include 0. Earlier versions also merged adjacent gains and adjacent losses. ``--filter sem`` has the same change.",
+    "The filters ``ci``, which ``batch`` uses, and ``sem`` merge only segments whose intervals include 0.",
     "The columns from ``segmetrics`` are kept when segments are filtered."
    ],
    "call": [
-    "``--filter cn`` merges only copy-neutral segments; use ``--merge cn`` to merge all adjacent segments of equal copy number.",
+    "``--filter cn`` merges only copy-neutral segments; ``--merge cn`` merges all segments of equal copy number.",
     "With ``--vcf``, the output has an ``nbaf`` column with the number of variants.",
     "With ``--purity``, allele frequencies are limited to the range from 0 to 1, and copy numbers are not negative."
    ],
    "coverage": [
-    "``--processes`` can be given without a value, to use all available CPUs. In 0.8.3 to 0.9.13, this stopped with an error."
+    "Fixed the error if ``--processes`` is given without a value, present since 0.8.3."
    ],
    "segment, call, scatter, export theta, export nexus-ogt": [
-    "An allele frequency that is missing in a VCF is unknown instead of 0. A missing genotype (``./.``) is inferred from the allele frequency; earlier versions read it as homozygous for the alternative allele. VCF files without genotypes, such as those of Strelka, are read."
+    "A missing allele frequency in a VCF is unknown instead of 0.",
+    "A missing genotype (``./.``) is inferred from the allele frequency, instead of being read as homozygous.",
+    "VCF files without genotypes are accepted."
    ],
    "segment, batch": [
     "The ``hmm`` methods have a new implementation.",
-    "The ``haar`` method does not smooth log2 ratios before segmentation, and controls the false discovery rate correctly.",
+    "The ``haar`` method does not smooth log2 ratios, and controls the false discovery rate correctly.",
     "The ``none`` method can divide a chromosome arm into two segments at its largest gap."
    ],
    "fix": [
@@ -740,9 +744,9 @@
     "Giving the reference as a positional argument is deprecated; use ``--reference``."
    ],
    "reference, batch": [
-    "If the targets and antitargets of a sample indicate different sexes, the one with the more decisive coverage of chromosome X is used. Earlier versions always used the antitargets.",
+    "If targets and antitargets indicate different sexes, the more decisive coverage of chromosome X is used, instead of the antitargets.",
     "``--cluster`` uses hierarchical clustering by default.",
-    "The robust average of several samples converges differently, which changes the values of a reference slightly."
+    "The robust average of several samples converges differently, which changes a reference slightly."
    ],
    "batch, sex, reference, call, diagram, heatmap, genemetrics, export bed, export vcf": [
     "The method that infers the sex of a sample is new; see :doc:`sex`."
@@ -751,7 +755,7 @@
     "The output reports ``Unknown`` if the sex cannot be inferred."
    ],
    "export vcf": [
-    "If the input has allele-specific copy numbers, the output gives the copy number and frequency of each allele, and includes segments with copy-neutral loss of heterozygosity."
+    "Allele-specific copy numbers and copy-neutral loss of heterozygosity are exported."
    ]
   }
  },
@@ -772,64 +776,69 @@
    "purity --method": "-m value default=likelihood choices=kde,likelihood"
   },
   "notes": {
-   "call --thresholds": "The default ``--thresholds`` apply only at a ploidy of 1.9 to 2.1. At any other ploidy, log2 ratios are rounded to the nearest copy number.",
-   "purity --method": "``kde`` is a deprecated alias of ``likelihood``, which is the default ``--method``. The estimates differ from those of 0.9.14."
+   "call --thresholds": "The default ``--thresholds`` apply only at a ploidy of 1.9 to 2.1; otherwise, log2 ratios are rounded to the nearest copy number.",
+   "purity --method": "The default ``--method`` is ``likelihood``, which is a new calculation; ``kde`` is a deprecated alias."
   },
   "behavior": {
    "target, batch": [
     "Overlapping and duplicate regions are merged.",
-    "Gene positions in a refFlat file are read as 0-based. Earlier versions read each start one base too early.",
-    "Regions annotated from a GFF or GTF file are labeled with ``gene_name`` in preference to ``gene_id``."
+    "Gene positions in a refFlat file are read as 0-based, instead of one base too early.",
+    "Regions from a GFF or GTF file are labeled with ``gene_name`` in preference to ``gene_id``."
    ],
    "autobin, batch": [
     "Bin sizes can be calculated from bedGraph files."
    ],
    "reference, batch": [
-    "When a reference is built, the window for smoothing in bias correction has the same size as in ``fix``."
+    "Bias correction of a reference uses the same smoothing window as ``fix``."
    ],
    "segment, batch": [
-    "With the method ``haar``, segments no longer overlap. In 0.9.13 and 0.9.14, they could."
+    "Fixed overlapping segments with the method ``haar``, present since 0.9.13."
    ],
    "segment": [
-    "With ``--vcf`` and the method ``cbs``, ``haar`` or ``none``, segments no longer overlap, as they could in 0.9.13 and 0.9.14, and each segment has its own ``baf``. Earlier versions could give a segment the ``baf`` of another."
+    "Fixed overlapping segments with ``--vcf`` and the method ``cbs``, ``haar`` or ``none``, present since 0.9.13.",
+    "Fixed segments that have the ``baf`` of another segment with these methods."
    ],
    "segment, call, purity, scatter, export nexus-ogt": [
-    "If no variant in a VCF is heterozygous, allele frequencies are missing instead of being taken from homozygous variants."
+    "If no variant in a VCF is heterozygous, allele frequencies are missing."
    ],
    "segment, call, purity, scatter, export theta, export nexus-ogt": [
     "``--sample-id`` and ``--normal-id`` override the ``PEDIGREE`` header of a VCF."
    ],
    "export theta": [
-    "If no variant in a VCF is heterozygous, the command stops with an error instead of exporting homozygous variants."
+    "If no variant in a VCF is heterozygous, the command stops with an error."
    ],
    "segmetrics, genemetrics, batch": [
-    "Repeated runs give the same confidence intervals. In 0.9.13 and 0.9.14, those of segments or genes with 10 bins or fewer, and all those from ``batch``, could differ."
+    "Fixed confidence intervals that differ between runs, present since 0.9.13."
    ],
    "batch": [
-    "Confidence intervals of segments with more than 10 bins have a correction for bias and skewness (BCa), as in ``segmetrics`` since 0.9.13.",
-    "The filter by confidence interval is applied a second time, after the log2 ratios are centered, and the ``p_ttest`` column describes the resulting segments."
+    "Confidence intervals of segments with more than 10 bins have a correction for bias and skewness (BCa).",
+    "Segments are filtered again after the log2 ratios are centered, and ``p_ttest`` describes the resulting segments."
    ],
    "call, batch": [
-    "``--filter ci``, which ``batch`` uses, and ``--filter sem`` assign the neutral copy number to a segment if its interval includes the neutral log2 ratio, and do not merge homozygous deletions.",
-    "Centering also shifts the averages and intervals from ``segmetrics``, instead of only the log2 ratio.",
+    "The filters ``ci``, which ``batch`` uses, and ``sem`` call a segment as neutral if its interval includes the neutral log2 ratio.",
+    "These filters do not merge homozygous deletions or copy-neutral loss of heterozygosity into other segments.",
+    "Centering also shifts the averages and intervals from ``segmetrics``.",
     "Chromosome X of a male sample is called with the same cutoffs for a haploid and a diploid X reference.",
-    "On chromosome X with ``--male-reference``, and on chromosome Y, log2 ratios above the last threshold are rounded to the nearest copy number instead of up."
+    "On chromosome Y, and on chromosome X with ``--male-reference``, high log2 ratios are rounded to the nearest copy number instead of up.",
+    "With ``--diploid-parx-genome``, filters do not merge pseudoautosomal regions with the rest of chromosome X."
    ],
    "call": [
     "With ``--purity``, allele frequencies are adjusted for the copy number of each segment.",
-    "With ``--purity-file``, the ploidy in the file is used only for the tumor cells. The normal cells have the ploidy given by ``--ploidy``.",
-    "``--merge bic`` merges segments with 0 copies only with each other."
+    "The ploidy in ``--purity-file`` is used only for the tumor cells, and ``--ploidy`` for the normal cells.",
+    "``--merge bic`` merges segments with 0 copies only with each other.",
+    "``nbaf`` counts only variants with a known allele frequency, and is added up when segments are merged."
    ],
    "genemetrics": [
     "The output has a ``low_probes`` column.",
-    "``--drop-low-coverage`` also applies to the statistics, and the intervals of segments on chromosome X are adjusted for the sex of the sample.",
-    "With ``--segment``, a requested statistic is that of the gene, and the value of the segment is in a column with the prefix ``segment_``."
+    "``--drop-low-coverage`` also applies to the statistics.",
+    "The intervals of segments on chromosome X are adjusted for the sex of the sample.",
+    "With ``--segment``, statistics are those of the gene, and those of the segment have the prefix ``segment_``."
    ],
    "genemetrics, breaks": [
     "If several separate regions have the same gene name, each is reported separately."
    ],
    "batch, sex, reference, call, diagram, heatmap, genemetrics, export bed, export vcf": [
-    "When the sex of a sample is inferred, bins on chromosome Y without reads are not evidence of a Y chromosome, whatever their log2 value."
+    "Bins on chromosome Y without reads are not evidence of a male sample."
    ],
    "batch, call, export bed": [
     "``--diploid-parx-genome`` also applies to the assigned copy numbers; see :doc:`sex`."
@@ -840,6 +849,9 @@
    "export vcf": [
     "``CIPOS`` and ``CIEND`` are pairs of offsets, as the VCF specification requires, and their values are corrected.",
     "Chromosomes with fewer than 2 expected copies are not exported as loss of heterozygosity."
+   ],
+   "reference, fix, batch": [
+    "``--bias-smoother loess`` does not remove the signal of small sets of bins."
    ]
   }
  }

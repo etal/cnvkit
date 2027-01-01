@@ -452,9 +452,10 @@ enrichment, such that roughly the same number of reads are mapped to on- and
 off-target bins on average. The :ref:`autobin` command prints the average on- and
 off-target depths and the bin sizes estimated from them.
 
-.. note::
-    The generated off-target bins are given the label "Antitarget". CNVkit also
-    accepts the label "Background", which was used by versions before 0.9.0.
+The generated off-target bins are given the label "Antitarget".
+
+.. versionchanged:: 0.9.0
+   Previously, the label was "Background", which is still accepted.
 
 
 .. _autobin:
@@ -1134,10 +1135,8 @@ How the BAF is incorporated depends on the method:
   parts of a segment that is split keep its log2 value, and their "probes" column
   counts SNPs.
 
-With ``--vcf`` and a method other than HMM, versions of CNVkit before 0.9.15 could
-give a segment the ``baf`` value of another. In versions 0.9.13 and 0.9.14, this
-option and the ``haar`` method could also write segments that overlap. To correct such
-a .cns file, run ``segment`` again on the .cnr file; running ``call`` again is not enough.
+.. versionchanged:: 0.9.15
+   Segments no longer overlap, as could occur with ``haar`` or ``--vcf``, or have the ``baf`` value of another segment. Run ``segment`` again to correct an earlier .cns file.
 
 See also :doc:`calling` for suggestions on how to interpret and post-process the
 resulting segments.
@@ -1376,23 +1375,8 @@ The option ``--filter`` merges or drops segments, and ``--merge`` merges adjacen
 The filters ``ci`` and ``sem`` also call segments as copy-neutral by their confidence intervals.
 See :ref:`filter_merge` for each choice, the order in which they are applied, and how the columns of merged segments are recalculated.
 
-
-Files from earlier versions
-```````````````````````````
-
-Versions of CNVkit before 0.9.15 differ from the description above, and running ``call`` again on the segmented .cns file, with the same options, corrects their output:
-
-- In version 0.9.14, with ``--purity-file``, the ploidy in the file was also used for the normal cells, so the copy numbers of tumors with a ploidy other than 2 could be wrong.
-- ``--center`` and ``--center-at``, and the re-centering in :ref:`batch`, shifted only the "log2" column, so the averages and intervals from :ref:`segmetrics` did not correspond to it, and ``--filter ci`` tested the intervals from before the shift.
-- The default thresholds for diploid genomes were used at every ploidy, so a log2 ratio of 0 was called as 2 copies.
-- With ``-y``, a neutral chromosome X in a female sample was called as 3 copies if its log2 ratio was slightly above 1.
-- With a diploid X reference, the threshold method did not consider the sample sex, so a neutral chromosome X in a male sample was called as 0 copies if its log2 ratio was -1.1 or below.
-- In version 0.9.14, the "nbaf" column also counted SNPs without a known allele frequency, and the counts of merged segments were averaged instead of added.
-- ``--filter ci`` and ``--filter sem``, and the final step of :ref:`batch`, called a segment as a gain or loss by its log2 ratio even if its interval included the neutral value. The two filters also compared the intervals with 0 on chromosome X, merged segments without an interval, and could merge a homozygous deletion or a segment with copy-neutral loss of heterozygosity into a neutral neighbor.
-- In version 0.9.14, ``--merge bic`` could merge a homozygous deletion into a neighbor with more copies.
-- With ``--diploid-parx-genome``, the filters ``cn``, ``ci`` and ``sem`` could merge a pseudoautosomal region with the rest of chromosome X in a male sample, although their neutral copy numbers differ.
-
-Three further differences are described where they apply: the rescaling of BAF for purity (:ref:`baf-rescaling`), VCF files without heterozygous variants (:ref:`baf-troubleshooting`), and ``--diploid-parx-genome`` (:doc:`sex`).
+.. versionchanged:: 0.9.15
+   Several errors in copy numbers and allele frequencies are corrected; they are listed under :doc:`cli-reference`. Run ``call`` again on the segmented .cns file to correct an earlier result.
 
 
 .. _bintest:

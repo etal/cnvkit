@@ -238,6 +238,10 @@ makes no difference to them. If the same command line gives different results,
 add a sentence by hand to the ``behavior`` part of that version, under the names
 of the commands it concerns.
 
+On the other pages, describe only the current behavior in the text. If readers need to
+know that it changed, add a ``versionchanged`` directive of one or two sentences after
+the passage.
+
 To rename a command and keep the old name as an alias, first rename its options in
 the ``arguments`` and ``notes`` of the earlier versions (``"old --option"`` becomes
 ``"new --option"``, but the entry ``"old"`` stays). Otherwise, they are recorded as
