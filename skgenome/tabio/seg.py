@@ -223,7 +223,10 @@ def format_seg(dframe: pd.DataFrame, sample_id: str, chrom_ids: bool) -> pd.Data
     """Transform `dframe` contents to match SEG format."""
     assert dframe is not None
     assert sample_id is not None
-    chroms = dframe.chromosome.replace(chrom_ids) if chrom_ids else dframe.chromosome
+    chroms = dframe.chromosome
+    if chrom_ids:
+        # Before pandas 3, Series.replace warns if every name becomes an integer
+        chroms = chroms.map(lambda chrom: chrom_ids.get(chrom, chrom))  # type: ignore[attr-defined]
     rename_cols = {"log2": "seg.mean", "start": "loc.start", "end": "loc.end"}
     # NB: in some programs the "sampleName" column is labeled "ID"
     reindex_cols = ["ID", "chrom", "loc.start", "loc.end", "seg.mean"]
