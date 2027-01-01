@@ -147,16 +147,11 @@ visualize each of them with :ref:`scatter`::
         cnvkit.py scatter -s Sample.cn{s,r} -g $gene -o Sample-$gene-scatter.pdf
     done
 
-Versions of CNVkit before 0.9.15 differ from the description above:
+.. versionchanged:: 0.9.13
+   Each gene includes only its own bins. In 0.9.9 to 0.9.12, the next bin was also counted.
 
-- There was no *low_probes* column, so every column after *probes* was one position to
-  the left.
-- ``--drop-low-coverage`` did not apply to the statistics requested with ``--mean``,
-  ``--ci`` and the other statistic options.
-- On chromosome X, only *log2* was adjusted, not the averages and intervals copied from
-  the .cns file.
-- In versions 0.9.13 and 0.9.14, the segment's value was written in place of the gene's
-  if a requested statistic was already a column of the .cns file.
+.. versionchanged:: 0.9.15
+   Added the *low_probes* column. Statistics are those of the gene and respect ``--drop-low-coverage``, and intervals on chromosome X are adjusted for the sample's sex.
 
 
 .. _sex:

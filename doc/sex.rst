@@ -52,8 +52,8 @@ used with the commands :ref:`call`, :ref:`export` (``bed`` and ``vcf``),
 samples processed with that reference, and with :ref:`batch` when it reuses the
 reference (``-r``). The option is not recorded in the reference file.
 
-Versions of CNVkit before 0.9.14 did not pass ``-y`` from :ref:`batch` to its copy number calling step, so the ``Sample.call.cns`` file of a ``batch -y`` run could report a normal chromosome X as a gain in a female sample, and as 2 copies instead of 1 in a male sample.
-Run :ref:`call` with ``-y`` on ``Sample.call.cns`` to correct such a file.
+.. versionchanged:: 0.9.14
+   :ref:`batch` also applies ``-y`` to its copy number calls. Run :ref:`call` with ``-y`` to correct an earlier ``Sample.call.cns`` file.
 
 Note that the options ``-x``/``--sample-sex`` and ``-y`` / ``--male-reference``
 / ``--haploid-x-reference`` are different: If a female sample is run with a
@@ -155,8 +155,10 @@ raises the sentinel toward the boundary, and :ref:`import-rna` records a gene
 without reads at a floor of -5. A chrY with no reads at all could then lie on
 the male side of the boundary, so the depth decides. A pooled reference is not
 treated this way, because its depth column
-summarizes samples of both sexes. Versions of CNVkit before 0.9.15 used the
-log2 value in every case, and so could infer a female sample to be male.
+summarizes samples of both sexes.
+
+.. versionchanged:: 0.9.15
+   ChrY bins without reads are no longer evidence of a male sample.
 
 The same rule keeps the chrY check a test of presence for coverage computed
 with ``--zero-coverage-floor half-read`` (see :ref:`zero_coverage_floor`),
@@ -185,9 +187,10 @@ absent Y, which can make a genuinely male sample look female in the antitargets.
 When the two sources conflict, CNVkit uses the source with the more decisive
 chromosome X coverage, or the targets in case of a tie. The status log reports the
 conflict and the chosen source, e.g. ``...looks like male in targets but female in
-antitargets; preferring targets``. Versions of CNVkit before 0.9.14 always used the
-antitargets, so a reference built by such a version may treat some male control
-samples as female.
+antitargets; preferring targets``.
+
+.. versionchanged:: 0.9.14
+   Previously, the antitargets were always used.
 
 VCF heterozygous-SNP confirmer
 ``````````````````````````````
@@ -257,11 +260,8 @@ X-specific sequence is.
 When ``--male-reference`` (see above) is also used, the reference copy number
 for PAR1/2 on X is still 2 (same as for the autosomes).
 
-Versions of CNVkit before 0.9.15 did not apply the option to the copy numbers
-assigned by :ref:`batch`, by :ref:`call` without ``--purity`` or with
-``-m threshold``, or by ``export bed`` to segments without a "cn" column. Those
-versions also adjusted PAR1/2 like the rest of chromosome X in :ref:`genemetrics`,
-:ref:`diagram`, :ref:`heatmap` and the diagram drawn by ``batch``.
+.. versionchanged:: 0.9.15
+   ``--diploid-parx-genome`` also applies to the copy numbers from :ref:`batch`, :ref:`call` and ``export bed``, and to :ref:`genemetrics`, :ref:`diagram` and :ref:`heatmap`.
 
 See also:
 

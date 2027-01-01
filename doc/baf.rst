@@ -227,14 +227,15 @@ deviations in the observed BAF are amplified into large deviations in the
 rescaled output. Where the tumor copy number rounds to 0, the reads come from the
 normal cells, and the BAF is written as a missing value.
 
-Versions of CNVkit before 0.9.15 used the purity as :math:`s` in every segment,
-which is correct only for copy-neutral segments. In other segments, the
-``baf``, ``cn1`` and ``cn2`` values from those versions can be wrong, for example
-showing loss of heterozygosity where both alleles remain.
-
 When the input matches the model assumptions, the rescaled tumor BAF lies in
 [0, 1]. If the rescaled value falls outside that interval, the values are
 clamped to [0, 1] and a warning is logged. See :ref:`baf-troubleshooting`.
+
+.. versionchanged:: 0.9.14
+   Values outside [0, 1] are clamped.
+
+.. versionchanged:: 0.9.15
+   The copy number of the segment is taken into account, in addition to the purity.
 
 
 Allele-specific copy number and LOH
@@ -301,9 +302,6 @@ This means observed BAFs were too far from 0.5 for the rescaling model
 Out-of-range values are clamped to [0, 1] on output, but the underlying
 input issue should be investigated.
 
-Versions of CNVkit before 0.9.14 wrote these values without clamping them, so a ``.cns`` file from such a version can hold ``baf`` values below 0 or above 1.
-Run :ref:`call` again on the segmented ``.cns`` file, with the same VCF and purity, to correct it.
-
 "No heterozygous variants" or "Median allele frequency far from 0.5"
 ````````````````````````````````````````````````````````````````````
 
@@ -323,10 +321,10 @@ identification.
 When no variant is heterozygous, the VCF says nothing about allelic balance.
 :ref:`call` then writes ``baf``, ``cn1`` and ``cn2`` as missing values for every
 segment (except that a segment with zero copies has zero copies of each allele),
-and :ref:`segment` and :ref:`purity <purity>` use the log2 ratios alone. Versions of
-CNVkit before 0.9.15 used the allele frequencies of the homozygous variants instead,
-which are near 0 or 1, and so reported loss of heterozygosity in most segments
-containing SNPs.
+and :ref:`segment` and :ref:`purity <purity>` use the log2 ratios alone.
+
+.. versionchanged:: 0.9.15
+   Allele frequencies are no longer taken from homozygous variants.
 
 Three kinds of VCF can be affected although the sample has informative SNPs:
 
@@ -370,6 +368,5 @@ The remedy is to call variants with a tool that emits allele depths, or re-run t
 caller so that one of the fields above is present; a ``GT``-only VCF does
 not carry enough information for BAF.
 
-Versions of CNVkit before 0.9.14 read an unknown allele frequency as 0, so these
-segments have a ``baf`` of 0 in their output. Run :ref:`call` again on the segmented
-``.cns`` file, with the same VCF, to correct it.
+.. versionchanged:: 0.9.14
+   An unknown allele frequency is no longer read as 0.

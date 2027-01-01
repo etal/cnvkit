@@ -79,17 +79,14 @@ The option ``--smoothing-window-fraction`` of ``reference``, ``fix`` and :ref:`b
 Use the same value to build a reference and to correct the samples that are compared with it; ``batch`` does so when it builds the reference itself.
 A reference and a sample that were corrected with different windows do not cancel what each correction leaves behind, which raises the bin-level spread of the copy ratios.
 
-The rule has changed between versions.
-Through CNVkit 0.9.9, both commands used a window of 0.1.
-In versions 0.9.10 to 0.9.14, ``fix`` used the rule above while ``reference`` still used 0.1.
-A reference built with version 0.9.14 or earlier was therefore corrected with a window of 0.1, and should be rebuilt before it is used with a later version.
-Where that is not possible, ``fix --smoothing-window-fraction 0.1`` matches the window of the existing reference.
+.. versionchanged:: 0.9.10
+   The default window of ``fix`` depends on the number of bins, instead of being 0.1.
 
-In version 0.9.14, the first with ``--bias-smoother loess``, LOWESS had no minimum window, and its fitted trend could equal the data, so that the correction removed the sample's own signal.
-By default this affected every bin in a set of 15 bins or fewer in ``fix``, or of fewer than 40 bins in ``reference``.
-In sets of up to a few hundred bins, it could also set a bin with a very low log2 ratio, such as a homozygous deletion, to zero.
-Results obtained with this option on small panels should be recalculated, including the reference.
-In version 0.9.14 and earlier, the rolling median likewise removed the signal from a set of exactly 2 bins, such as 2 antitarget bins.
+.. versionchanged:: 0.9.15
+   ``reference`` has the same default window as ``fix``. Rebuild a reference from an earlier version, or use ``fix --smoothing-window-fraction 0.1`` with it.
+
+.. versionchanged:: 0.9.15
+   The correction does not remove the signal of small sets of bins. Previously, this could occur in sets of 2 bins or, with ``--bias-smoother loess``, of up to a few hundred. Recalculate such results, including the reference.
 
 
 GC content

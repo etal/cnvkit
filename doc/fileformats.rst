@@ -18,10 +18,10 @@ table, it is instead the only usable interval left in a damaged row. In
 CNVkit's own tables below, the ``.cnn``, ``.cnr``, ``.cns`` and SEG formats, a
 reversed row is refused: those coordinates came from a binner or a
 segmenter, so a reversed one means the file was damaged after it was written,
-and repairing it would invent a span no segmenter produced. Versions of CNVkit
-before 0.9.14 could write such a row themselves when merging segments whose bins
-were out of order, so regenerating an old file with a current version
-is usually enough.
+and repairing it would invent a span no segmenter produced.
+
+.. versionchanged:: 0.9.14
+   CNVkit no longer writes such rows when it merges segments.
 
 .. _bedformat:
 
@@ -136,8 +136,9 @@ automatically, and must be named explicitly where a format can be chosen, as in
 ``skg_convert.py --from genepred``.
 
 Coordinates in these tables are 0-based and half-open, as in BED.
-Versions of CNVkit before 0.9.15 read each refFlat start one base too early, so
-a region ending exactly where a gene began was labeled with that gene.
+
+.. versionchanged:: 0.9.15
+   The start positions of refFlat are no longer read one base too early.
 
 A table may begin with a line of field names prefixed with ``#``, as written by
 the UCSC Table Browser; that line is skipped.

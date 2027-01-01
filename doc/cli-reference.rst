@@ -10,4 +10,6 @@ defaults to, but not when to reach for it. The pages under :doc:`pipeline`,
 :doc:`plots`, :doc:`reports` and :doc:`importexport` explain the commands in
 the order an analysis uses them, and are the better starting point.
 
+Below each command are the changes to its options and results since version 0.8.0.
+
 .. cli-reference::

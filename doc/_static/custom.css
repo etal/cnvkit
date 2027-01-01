@@ -1,0 +1,16 @@
+/* Set version notes apart from the text, as the Python documentation does. */
+div.versionadded,
+div.versionchanged,
+div.deprecated {
+    border-left: 3px solid #c9a100;
+    padding: 0 1rem;
+    font-size: 0.9em;
+}
+
+div.versionadded {
+    border-left-color: #2e8540;
+}
+
+div.deprecated {
+    border-left-color: #b3261e;
+}

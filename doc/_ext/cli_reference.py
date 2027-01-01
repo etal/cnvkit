@@ -2,7 +2,8 @@
 
 The ``cli-reference`` directive walks the argparse tree built in
 :mod:`cnvlib.commands` and emits one section per command, each containing that
-command's help text exactly as the terminal shows it.
+command's help text exactly as the terminal shows it, followed by the version
+history of the command from :mod:`cli_history`.
 
 Help text is inserted as a literal block, i.e. as an opaque text node rather
 than as reStructuredText. CNVkit's help strings were written for an 80-column
@@ -17,17 +18,18 @@ construction rather than by escaping every help string.
 
 from __future__ import annotations
 
-import argparse
+import json
 import os
 from typing import TYPE_CHECKING
 
+from cli_history import HISTORY_FILE, to_rst, walk_parsers
 from docutils import nodes
-from docutils.parsers.rst import Directive
+from sphinx.util.docutils import SphinxDirective
 
 from cnvlib.commands import AP
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    import argparse
 
 
 def format_help(parser: argparse.ArgumentParser, prog: str) -> str:
@@ -55,37 +57,17 @@ def format_help(parser: argparse.ArgumentParser, prog: str) -> str:
             os.environ["COLUMNS"] = old_columns
 
 
-def walk_parsers(
-    parser: argparse.ArgumentParser, prog: str
-) -> Iterator[tuple[str, argparse.ArgumentParser]]:
-    """Yield ``(program name, parser)`` for `parser` and every subcommand.
-
-    Deprecated command aliases are registered by assigning an existing parser
-    to a second key in the subparser map, so ``genemetrics`` and ``gainloss``
-    are one object under two names. Yielding both would publish the deprecated
-    spelling as though it were current, and -- because the two share a ``prog``
-    attribute -- would leave whichever name came last in the rendered usage
-    line of both. Identity, not name, decides what has already been seen.
-    """
-    yield prog, parser
-    for action in parser._actions:
-        if isinstance(action, argparse._SubParsersAction):
-            seen: set[int] = set()
-            for name, subparser in action.choices.items():
-                if id(subparser) in seen:
-                    continue
-                seen.add(id(subparser))
-                yield from walk_parsers(subparser, f"{prog} {name}")
-
-
-class CliReference(Directive):
-    """Emit a section of ``--help`` output for each CNVkit subcommand."""
+class CliReference(SphinxDirective):
+    """Emit the ``--help`` output and version history of each CNVkit subcommand."""
 
     has_content = False
 
     def run(self) -> list[nodes.Node]:
+        self.env.note_dependency(str(HISTORY_FILE))
+        history = json.loads(HISTORY_FILE.read_text())
         sections = []
-        for prog, parser in walk_parsers(AP, "cnvkit.py"):
+        for names, parser in walk_parsers(AP):
+            prog = f"cnvkit.py {names[0]}".strip()
             help_text = format_help(parser, prog)
             section = nodes.section(ids=[nodes.make_id(prog)], names=[prog])
             section += nodes.title(text=prog)
@@ -94,6 +76,7 @@ class CliReference(Directive):
             # of the help text as though they were Python source.
             block["language"] = "none"
             section += block
+            section += self.parse_text_to_nodes(to_rst(history, names))
             sections.append(section)
         return sections
 

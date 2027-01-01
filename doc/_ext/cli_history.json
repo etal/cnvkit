@@ -1,0 +1,858 @@
+{
+ "0.7.11": {
+  "arguments": {
+   "version": "command",
+   "export": "command",
+   "batch": "command",
+   "batch --male-reference": "-y flag",
+   "batch --count-reads": "-c flag",
+   "batch --processes": "-p value default=1",
+   "batch --rlibpath": "value",
+   "batch --normal": "-n value*",
+   "batch --fasta": "-f value",
+   "batch --targets": "-t value",
+   "batch --antitargets": "-a value",
+   "batch --annotate": "value",
+   "batch --short-names": "flag",
+   "batch --split": "flag",
+   "batch --target-avg-size": "value",
+   "batch --access": "-g value",
+   "batch --antitarget-avg-size": "value",
+   "batch --antitarget-min-size": "value",
+   "batch --output-reference": "value",
+   "batch --reference": "-r value",
+   "batch --output-dir": "-d value default=.",
+   "batch --scatter": "flag",
+   "batch --diagram": "flag",
+   "target": "command",
+   "target --annotate": "value",
+   "target --short-names": "flag",
+   "target --split": "flag",
+   "target --avg-size": "-a value default=266.6666666666667",
+   "target --output": "-o value",
+   "access": "command",
+   "access --min-gap-size": "-s value default=5000",
+   "access --exclude": "-x value",
+   "access --output": "-o value",
+   "antitarget": "command",
+   "antitarget --access": "-g value",
+   "antitarget --avg-size": "-a value default=100000",
+   "antitarget --min-size": "-m value",
+   "antitarget --output": "-o value",
+   "coverage": "command",
+   "coverage --count": "-c flag",
+   "coverage --min-mapq": "-q value default=0",
+   "coverage --output": "-o value",
+   "reference": "command",
+   "reference --fasta": "-f value",
+   "reference --targets": "-t value",
+   "reference --antitargets": "-a value",
+   "reference --male-reference": "-y flag",
+   "reference --no-gc": "flag",
+   "reference --no-edge": "flag",
+   "reference --no-rmask": "flag",
+   "reference --output": "-o value",
+   "fix": "command",
+   "fix --no-gc": "flag",
+   "fix --no-edge": "flag",
+   "fix --no-rmask": "flag",
+   "fix --output": "-o value",
+   "segment": "command",
+   "segment --output": "-o value",
+   "segment --dataframe": "-d value",
+   "segment --method": "-m value default=cbs choices=cbs,flasso,haar",
+   "segment --threshold": "-t value",
+   "segment --vcf": "-v value",
+   "segment --drop-low-coverage": "flag",
+   "segment --drop-outliers": "value default=10",
+   "segment --rlibpath": "value",
+   "call": "command",
+   "call --center": "value choices=biweight,mean,median,mode",
+   "call --method": "-m value default=threshold choices=clonal,none,threshold",
+   "call --thresholds": "-t value default=-1.1,-0.25,0.2,0.7",
+   "call --ploidy": "value default=2",
+   "call --purity": "value",
+   "call --vcf": "-v value",
+   "call --gender": "-g value choices=Female,Male,f,female,m,male",
+   "call --male-reference": "-y flag",
+   "call --output": "-o value",
+   "diagram": "command",
+   "diagram --segment": "-s value",
+   "diagram --threshold": "-t value default=0.5",
+   "diagram --min-probes": "-m value default=3",
+   "diagram --male-reference": "-y flag",
+   "diagram --output": "-o value",
+   "scatter": "command",
+   "scatter --segment": "-s value",
+   "scatter --chromosome": "-c value",
+   "scatter --gene": "-g value",
+   "scatter --range-list": "-l value",
+   "scatter --sample-id": "-i value",
+   "scatter --normal-id": "-n value",
+   "scatter --background-marker": "-b value",
+   "scatter --trend": "-t flag",
+   "scatter --vcf": "-v value",
+   "scatter --min-variant-depth": "-m value default=20",
+   "scatter --width": "-w value default=1000000.0",
+   "scatter --y-min": "value",
+   "scatter --y-max": "value",
+   "scatter --output": "-o value",
+   "heatmap": "command",
+   "heatmap --chromosome": "-c value",
+   "heatmap --desaturate": "-d flag",
+   "heatmap --output": "-o value",
+   "breaks": "command",
+   "breaks --min-probes": "-m value default=1",
+   "breaks --output": "-o value",
+   "gainloss": "command",
+   "genemetrics --segment": "-s value",
+   "genemetrics --threshold": "-t value default=0.2",
+   "genemetrics --min-probes": "-m value default=3",
+   "genemetrics --drop-low-coverage": "flag",
+   "genemetrics --male-reference": "-y flag",
+   "genemetrics --output": "-o value",
+   "gender": "command",
+   "sex --male-reference": "-y flag",
+   "sex --output": "-o value",
+   "metrics": "command",
+   "metrics --segments": "-s value+ required",
+   "metrics --output": "-o value",
+   "segmetrics": "command",
+   "segmetrics --segments": "-s value required",
+   "segmetrics --drop-low-coverage": "flag",
+   "segmetrics --output": "-o value",
+   "segmetrics --stdev": "flag",
+   "segmetrics --mad": "flag",
+   "segmetrics --iqr": "flag",
+   "segmetrics --bivar": "flag",
+   "segmetrics --ci": "flag",
+   "segmetrics --pi": "flag",
+   "segmetrics --alpha": "-a value default=0.05",
+   "segmetrics --bootstrap": "-b value default=100",
+   "import-picard": "command",
+   "import-picard --output-dir": "-d value default=.",
+   "import-seg": "command",
+   "import-seg --chromosomes": "-c value",
+   "import-seg --prefix": "-p value",
+   "import-seg --from-log10": "flag",
+   "import-seg --output-dir": "-d value default=.",
+   "import-theta": "command",
+   "import-theta --ploidy": "value default=2",
+   "import-theta --output-dir": "-d value default=.",
+   "export bed": "command",
+   "export bed --sample-id": "-i value",
+   "export bed --ploidy": "value default=2",
+   "export bed --gender": "-g value choices=Female,Male,f,female,m,male",
+   "export bed --show": "value default=ploidy choices=all,ploidy,variant",
+   "export bed --show-all": "flag",
+   "export bed --male-reference": "-y flag",
+   "export bed --output": "-o value",
+   "export seg": "command",
+   "export seg --output": "-o value",
+   "export vcf": "command",
+   "export vcf --sample-id": "-i value",
+   "export vcf --ploidy": "value default=2",
+   "export vcf --gender": "-g value choices=Female,Male,f,female,m,male",
+   "export vcf --male-reference": "-y flag",
+   "export vcf --output": "-o value",
+   "export theta": "command",
+   "export theta --reference": "-r value",
+   "export theta --vcf": "-v value",
+   "export theta --sample-id": "-i value",
+   "export theta --normal-id": "-n value",
+   "export theta --min-depth": "-m value default=20",
+   "export theta --output": "-o value",
+   "export nexus-basic": "command",
+   "export nexus-basic --output": "-o value",
+   "export nexus-ogt": "command",
+   "export nexus-ogt --sample-id": "-i value",
+   "export nexus-ogt --min-variant-depth": "-m value default=20",
+   "export nexus-ogt --min-weight": "-w value default=0.0",
+   "export nexus-ogt --output": "-o value",
+   "export cdt": "command",
+   "export cdt --output": "-o value",
+   "export jtv": "command",
+   "export jtv --output": "-o value"
+  }
+ },
+ "0.8.0": {
+  "arguments": {
+   "batch --method": "-m value default=hybrid choices=amplicon,hybrid,wgs",
+   "batch --drop-low-coverage": "flag",
+   "antitarget --avg-size": "-a value default=200000",
+   "coverage --processes": "-p value default=1",
+   "segment --processes": "-p value default=1",
+   "call --filter": "value choices=ampdel,ci,cn,sem",
+   "diagram --gender": "-g value choices=Female,Male,f,female,m,male",
+   "scatter --title": "value",
+   "genemetrics --gender": "-g value choices=Female,Male,f,female,m,male",
+   "metrics --drop-low-coverage": "flag",
+   "segmetrics --mean": "flag",
+   "segmetrics --median": "flag",
+   "segmetrics --mode": "flag",
+   "segmetrics --sem": "flag",
+   "segmetrics --mse": "flag",
+   "export bed --show-all": null
+  },
+  "notes": {
+   "antitarget --avg-size": "The default ``--avg-size`` is 200000 instead of 100000.",
+   "export bed --show-all": "Removed ``--show-all``; use ``--show all``."
+  },
+  "behavior": {
+   "coverage, reference, fix, segment, batch": [
+    "The output has a ``depth`` column."
+   ],
+   "reference, fix, batch": [
+    "Log2 ratios are centered on the median of the chromosome medians instead of the median of all bins."
+   ],
+   "reference, batch": [
+    "The biweight location and midvariance are calculated correctly, which changes the ``log2`` and ``spread`` columns."
+   ],
+   "metrics, segmetrics": [
+    "The biweight midvariance is calculated correctly, which changes the ``bivar`` statistic."
+   ],
+   "batch": [
+    "Target regions are always divided into bins of similar size."
+   ],
+   "breaks": [
+    "The columns are named ``gene``, ``chromosome``, ``location``, ``change``, ``probes_left`` and ``probes_right``."
+   ],
+   "call": [
+    "``--center`` applies the estimator to each chromosome, then to the results.",
+    "This command replaces ``rescale``, which was removed.",
+    "``cn1`` is the larger of the two allele-specific copy numbers, and both are 0 if the total copy number is 0."
+   ],
+   "scatter": [
+    "This command replaces ``loh``, which was removed."
+   ],
+   "genemetrics": [
+    "The output has one row per named gene, and lowercase column names."
+   ],
+   "segmetrics": [
+    "The columns of statistics have lowercase names, such as ``stdev`` and ``ci_lo``."
+   ],
+   "metrics": [
+    "The ``sample`` column contains the file name as given on the command line.",
+    "Bins of low coverage are included, unless ``--drop-low-coverage`` is given."
+   ],
+   "import-picard": [
+    "Log2 ratios are calculated from ``normalized_coverage`` instead of ``mean_coverage``, which is written to the ``depth`` column."
+   ],
+   "import-seg": [
+    "Start positions are converted from 1-based to 0-based coordinates."
+   ]
+  }
+ },
+ "0.8.2": {
+  "arguments": {
+   "antitarget --avg-size": "-a value default=150000",
+   "reference --gender": "-g value choices=Female,Male,f,female,m,male",
+   "segment --sample-id": "-i value",
+   "segment --normal-id": "-n value",
+   "segment --min-variant-depth": "value default=20",
+   "segment --zygosity-freq": "-z value?",
+   "call --sample-id": "-i value",
+   "call --normal-id": "-n value",
+   "call --min-variant-depth": "value default=20",
+   "call --zygosity-freq": "-z value?",
+   "scatter --segment-color": "value default=darkorange",
+   "scatter --zygosity-freq": "-z value?",
+   "metrics --segments": "-s value+",
+   "export theta --zygosity-freq": "-z value?",
+   "export nexus-ogt --normal-id": "-n value",
+   "export nexus-ogt --zygosity-freq": "-z value?"
+  },
+  "notes": {
+   "antitarget --avg-size": "The default ``--avg-size`` is 150000 instead of 200000.",
+   "metrics --segments": "``--segments`` is optional."
+  },
+  "behavior": {
+   "target, antitarget, batch": [
+    "The method that divides regions into bins is new, so the bin coordinates differ."
+   ],
+   "batch": [
+    "The average size of off-target bins is 150000 instead of 100000, unless it is given."
+   ],
+   "coverage, fix, segment, call, segmetrics, batch, diagram, scatter, heatmap, import-theta, export bed, export seg, export vcf, export theta, export cdt, export jtv": [
+    "The sample name keeps any periods in the file name; only the extension is removed."
+   ],
+   "target, batch": [
+    "With ``--annotate``, a bin is labeled with all genes that overlap it."
+   ],
+   "segment": [
+    "Fixed segments that start one base too early with ``cbs`` and ``flasso``, present since 0.8.0.",
+    "With ``--vcf``, the ``cn1`` and ``cn2`` columns are written only by ``call``."
+   ],
+   "export theta, import-theta": [
+    "Sex chromosomes are excluded."
+   ]
+  }
+ },
+ "0.8.3": {
+  "arguments": {
+   "batch --processes": "-p value? default=1",
+   "coverage --processes": "-p value? default=1",
+   "segment --processes": "-p value? default=1",
+   "export theta --min-variant-depth": "-m value default=20",
+   "export theta --min-depth": null
+  },
+  "notes": {
+   "batch --processes": "``--processes`` can be given without a value, to use all available CPUs.",
+   "coverage --processes": false,
+   "segment --processes": false,
+   "export theta --min-depth": "Removed ``--min-depth``; use ``--min-variant-depth``."
+  },
+  "behavior": {
+   "batch": [
+    "With ``--method wgs``, the bin size is calculated from the sequencing depth."
+   ]
+  }
+ },
+ "0.8.4": {
+  "arguments": {
+   "reference --sample-sex": "-x -g value choices=Female,Male,f,female,m,male,x,y",
+   "reference --gender": "-x -g value choices=Female,Male,f,female,m,male,x,y",
+   "call --sample-sex": "-x -g value choices=Female,Male,f,female,m,male,x,y",
+   "call --gender": "-x -g value choices=Female,Male,f,female,m,male,x,y",
+   "diagram --sample-sex": "-x -g value choices=Female,Male,f,female,m,male,x,y",
+   "diagram --gender": "-x -g value choices=Female,Male,f,female,m,male,x,y",
+   "diagram --no-shift-xy": "flag",
+   "heatmap --male-reference": "-y flag",
+   "heatmap --sample-sex": "-x -g value choices=Female,Male,f,female,m,male,x,y",
+   "heatmap --gender": "-x -g value choices=Female,Male,f,female,m,male,x,y",
+   "heatmap --no-shift-xy": "flag",
+   "genemetrics --sample-sex": "-x -g value choices=Female,Male,f,female,m,male,x,y",
+   "genemetrics --gender": "-x -g value choices=Female,Male,f,female,m,male,x,y",
+   "sex": "command",
+   "export bed --sample-sex": "-x -g value choices=Female,Male,f,female,m,male,x,y",
+   "export bed --gender": "-x -g value choices=Female,Male,f,female,m,male,x,y",
+   "export vcf --sample-sex": "-x -g value choices=Female,Male,f,female,m,male,x,y",
+   "export vcf --gender": "-x -g value choices=Female,Male,f,female,m,male,x,y"
+  },
+  "notes": {
+   "reference --gender": false,
+   "call --gender": false,
+   "diagram --gender": false,
+   "genemetrics --gender": false,
+   "export bed --gender": false,
+   "export vcf --gender": false,
+   "sex": "The command and its output column are renamed from ``gender``, which is still accepted as a command."
+  }
+ },
+ "0.8.5": {
+  "arguments": {
+   "autobin": "command",
+   "autobin --method": "-m value default=hybrid choices=amplicon,hybrid,wgs",
+   "autobin --access": "-g value",
+   "autobin --targets": "-t value",
+   "autobin --bp-per-bin": "-b value default=100000.0",
+   "autobin --target-max-size": "value default=20000",
+   "autobin --target-min-size": "value default=20",
+   "autobin --antitarget-max-size": "value default=500000",
+   "autobin --antitarget-min-size": "value default=500",
+   "autobin --annotate": "value",
+   "autobin --short-names": "flag"
+  },
+  "behavior": {
+   "access, antitarget, batch": [
+    "Fixed the loss of some accessible and off-target regions, present since 0.8.2."
+   ],
+   "export cdt": [
+    "The output is in CDT format instead of JTV."
+   ],
+   "export seg": [
+    "Start positions are 1-based."
+   ]
+  }
+ },
+ "0.9.0": {
+  "arguments": {
+   "call --center": "value? choices=biweight,mean,median,mode",
+   "call --center-at": "value",
+   "diagram --title": "value",
+   "scatter --antitarget-marker": "-a -b value",
+   "scatter --background-marker": "-a -b value",
+   "export vcf --cnr": "value",
+   "batch --split": null
+  },
+  "notes": {
+   "call --center": "``--center`` can be given without a value, to use the median.",
+   "scatter --background-marker": false,
+   "batch --split": "Removed ``--split``."
+  },
+  "behavior": {
+   "antitarget, batch": [
+    "Off-target bins are labeled ``Antitarget`` instead of ``Background``."
+   ],
+   "call, export nexus-ogt": [
+    "Allele frequencies of paired samples are no longer normalized by the TumorBoost method."
+   ],
+   "segment": [
+    "Allele frequencies of paired samples are no longer normalized by the TumorBoost method."
+   ],
+   "call": [
+    "``--filter ampdel`` removes segments that are neither deep deletions nor amplifications."
+   ],
+   "export cdt": [
+    "The columns correspond to the header, and the output has an ``EWEIGHT`` row."
+   ],
+   "import-picard": [
+    "Directories are no longer accepted as input.",
+    "The output files are named ``*.targetcoverage.cnn`` and ``*.antitargetcoverage.cnn``."
+   ]
+  }
+ },
+ "0.9.1": {
+  "arguments": {
+   "fix --sample-id": "-i value",
+   "segment --method": "-m value default=cbs choices=cbs,flasso,haar,none",
+   "scatter --antitarget-marker": "-a value",
+   "scatter --background-marker": "-b value",
+   "scatter --by-bin": "flag",
+   "heatmap --by-bin": "-b flag"
+  },
+  "notes": {
+   "segment --method": "``--method`` accepts ``none``.",
+   "scatter --antitarget-marker": false,
+   "scatter --background-marker": false
+  },
+  "behavior": {
+   "segment": [
+    "With the method ``haar``, chromosome arms are segmented separately.",
+    "The ``cbs`` method uses the R package DNAcopy instead of PSCBS.",
+    "Fixed the error if ``--processes`` is given without a value, present since 0.8.3."
+   ],
+   "batch": [
+    "Segmentation uses the R package DNAcopy instead of PSCBS."
+   ],
+   "export seg": [
+    "The columns are named as in DNAcopy. In this version only, ``loc.start`` and ``loc.end`` are empty."
+   ]
+  }
+ },
+ "0.9.2": {
+  "arguments": {
+   "batch --haploid-x-reference": "-y flag",
+   "reference --haploid-x-reference": "-y flag",
+   "segment --method": "-m value default=cbs choices=cbs,flasso,haar,hmm,hmm-germline,hmm-tumor,none",
+   "call --haploid-x-reference": "-y flag",
+   "diagram --haploid-x-reference": "-y flag",
+   "heatmap --haploid-x-reference": "-y flag",
+   "genemetrics": "command",
+   "genemetrics --haploid-x-reference": "-y flag",
+   "genemetrics --mean": "flag",
+   "genemetrics --median": "flag",
+   "genemetrics --mode": "flag",
+   "genemetrics --stdev": "flag",
+   "genemetrics --sem": "flag",
+   "genemetrics --mad": "flag",
+   "genemetrics --mse": "flag",
+   "genemetrics --iqr": "flag",
+   "genemetrics --bivar": "flag",
+   "genemetrics --ci": "flag",
+   "genemetrics --pi": "flag",
+   "genemetrics --alpha": "-a value default=0.05",
+   "genemetrics --bootstrap": "-b value default=100",
+   "sex --haploid-x-reference": "-y flag",
+   "import-rna": "command",
+   "import-rna --format": "-f value default=counts choices=counts,rsem",
+   "import-rna --gene-resource": "-g value required",
+   "import-rna --correlations": "-c value",
+   "import-rna --normal": "-n value+",
+   "import-rna --output-dir": "-d value default=.",
+   "import-rna --output": "-o value",
+   "export bed --haploid-x-reference": "-y flag",
+   "export seg --enumerate-chroms": "flag",
+   "export vcf --haploid-x-reference": "-y flag",
+   "scatter --background-marker": null
+  },
+  "notes": {
+   "segment --method": "``--method`` accepts ``hmm``, ``hmm-tumor`` and ``hmm-germline``.",
+   "scatter --background-marker": "Removed ``--background-marker``; use ``--antitarget-marker``.",
+   "genemetrics": "Renamed from ``gainloss``, which is still accepted."
+  },
+  "behavior": {
+   "access": [
+    "Contigs that are not named as a number, X or Y are excluded."
+   ],
+   "batch": [
+    "With ``--method wgs``, the calculation of the bin size considers only accessible regions.",
+    "With ``--method wgs``, if no regions are given, contigs that are not named as a number, X or Y are excluded."
+   ],
+   "segment, batch": [
+    "A chromosome is divided into arms only if each has at least 50 bins, instead of 10.",
+    "Outliers are detected relative to a Savitzky-Golay trend line."
+   ],
+   "genemetrics": [
+    "The column ``probes`` is renamed to ``n_bins``.",
+    "With ``--segment``, the output has ``segment_weight`` and ``segment_probes`` columns."
+   ],
+   "export seg": [
+    "Chromosome names are written unchanged, unless ``--enumerate-chroms`` is given."
+   ]
+  }
+ },
+ "0.9.4": {
+  "arguments": {
+   "batch --rscript-path": "value default=Rscript",
+   "segment --rscript-path": "value default=Rscript",
+   "call --drop-low-coverage": "flag",
+   "import-rna --max-log2": "value default=3.0",
+   "import-rna --no-gc": "flag",
+   "import-rna --no-txlen": "flag",
+   "export bed --label-genes": "flag"
+  },
+  "behavior": {
+   "segment": [
+    "With the methods ``haar`` and ``flasso``, the default significance threshold is 0.0001, instead of 0.001 and 0.005."
+   ],
+   "import-rna": [
+    "Fixed the error that stopped the command, present since 0.9.2.",
+    "``--normal`` takes effect."
+   ]
+  }
+ },
+ "0.9.6": {
+  "arguments": {
+   "batch --rlibpath": null,
+   "segment --rlibpath": null
+  },
+  "notes": {
+   "batch --rlibpath": "Removed ``--rlibpath``; use ``--rscript-path``.",
+   "segment --rlibpath": "Removed ``--rlibpath``; use ``--rscript-path``."
+  },
+  "behavior": {
+   "batch": [
+    "``--rscript-path`` takes effect."
+   ],
+   "access, antitarget, batch": [
+    "Contigs are excluded only if their names mark them as alternate, unplaced or mitochondrial."
+   ]
+  }
+ },
+ "0.9.7": {
+  "arguments": {
+   "batch --seq-method": "-m value default=hybrid choices=amplicon,hybrid,wgs",
+   "batch --segment-method": "value default=cbs choices=cbs,flasso,haar,hmm,hmm-germline,hmm-tumor,none",
+   "batch --cluster": "flag",
+   "reference --cluster": "-c flag",
+   "reference --min-cluster-size": "value default=4",
+   "fix --cluster": "-c flag",
+   "segment --smooth-cbs": "flag",
+   "genemetrics --ttest": "flag",
+   "segmetrics --t-test": "flag",
+   "segmetrics --smooth-bootstrap": "flag",
+   "bintest": "command",
+   "bintest --segment": "-s value",
+   "bintest --alpha": "-a value default=0.005",
+   "bintest --target": "-t flag",
+   "bintest --output": "-o value"
+  },
+  "behavior": {
+   "batch": [
+    "The command also writes ``*.call.cns`` and ``*.bintest.cns`` files, and confidence intervals in the ``*.cns`` file.",
+    "``--scatter`` writes PNG files instead of PDF."
+   ],
+   "fix, batch": [
+    "Bin weights depend mainly on the spread in the reference, if it was built from several samples.",
+    "Bins with a GC content below 0.3 or above 0.7 are excluded."
+   ],
+   "reference, batch": [
+    "With ``--male-reference``, the sex of each sample is inferred correctly."
+   ],
+   "segment": [
+    "With ``--vcf``, a hidden Markov model divides segments by allele frequency, instead of the Haar method."
+   ]
+  }
+ },
+ "0.9.8": {
+  "arguments": {
+   "autobin --fasta": "-f value",
+   "coverage --fasta": "-f value"
+  },
+  "behavior": {
+   "fix, batch": [
+    "Fixed the comparison of bins with other bins of the reference in samples without off-target bins, present since 0.9.7."
+   ]
+  }
+ },
+ "0.9.9": {
+  "arguments": {
+   "autobin --target-output-bed": "value",
+   "autobin --antitarget-output-bed": "value"
+  },
+  "behavior": {
+   "genemetrics, diagram": [
+    "Fixed genes that are missing or have the values of other bins, present since 0.9.7."
+   ],
+   "genemetrics": [
+    "The column ``n_bins`` is renamed to ``probes``."
+   ]
+  }
+ },
+ "0.9.10": {
+  "arguments": {
+   "diagram --chromosome": "-c value",
+   "diagram --no-gene-labels": "flag",
+   "scatter --fig-size": "value2",
+   "heatmap --vertical": "-v flag",
+   "heatmap --delimit-samples": "flag",
+   "heatmap --title": "-t value",
+   "export gistic": "command",
+   "export gistic --output": "-o value"
+  },
+  "behavior": {
+   "fix, batch": [
+    "The window for smoothing in bias correction depends on the number of bins."
+   ],
+   "batch": [
+    "``--drop-low-coverage`` also applies to the segment statistics."
+   ],
+   "bintest, batch": [
+    "The output of ``bintest`` has a ``probes`` column."
+   ]
+  }
+ },
+ "0.9.11": {
+  "arguments": {
+   "batch --diploid-parx-genome": "value",
+   "reference --diploid-parx-genome": "value",
+   "fix --diploid-parx-genome": "value",
+   "fix --smoothing-window-fraction": "value",
+   "segment --diploid-parx-genome": "value",
+   "call --diploid-parx-genome": "value",
+   "diagram --diploid-parx-genome": "value",
+   "heatmap --diploid-parx-genome": "value",
+   "genemetrics --diploid-parx-genome": "value",
+   "sex --diploid-parx-genome": "value",
+   "export bed --diploid-parx-genome": "value",
+   "export vcf --diploid-parx-genome": "value"
+  },
+  "behavior": {
+   "reference": [
+    "Fixed ``--sample-sex``, which treated every sample as male since 0.9.1."
+   ]
+  }
+ },
+ "0.9.12": {
+  "behavior": {
+   "coverage": [
+    "``--min-mapq`` takes effect without ``--count``."
+   ]
+  }
+ },
+ "0.9.13": {
+  "arguments": {
+   "batch --min-mapq": "-q value default=0",
+   "genemetrics --smooth-bootstrap": "value default=10",
+   "segmetrics --smooth-bootstrap": "value default=10"
+  },
+  "notes": {
+   "segmetrics --smooth-bootstrap": "``--smooth-bootstrap`` takes a number of bins, and smoothing is the default for segments of 10 bins or fewer."
+  },
+  "behavior": {
+   "batch, coverage": [
+    "Files of per-base depth in bedGraph format are accepted in place of BAM files."
+   ],
+   "reference, fix, batch, import-rna": [
+    "Bias correction shuffles bins of equal GC content, or other equal traits, differently, which changes log2 ratios."
+   ],
+   "genemetrics": [
+    "The options for statistics, such as ``--ci``, take effect."
+   ],
+   "genemetrics, diagram": [
+    "Fixed the extra bin that was counted in each gene, present since 0.9.9."
+   ],
+   "segmetrics": [
+    "Confidence intervals of segments with more than 10 bins have a correction for bias and skewness (BCa)."
+   ]
+  }
+ },
+ "0.9.14": {
+  "arguments": {
+   "batch --segment-method": "value default=cbs choices=cbs,haar,hmm,hmm-germline,hmm-tumor,none",
+   "batch --sample-sex": "-x value choices=Female,Male,f,female,m,male,x,y",
+   "batch --cluster-method": "value default=hierarchical choices=hierarchical,kmedoids",
+   "batch --bias-smoother": "value default=median choices=loess,median",
+   "reference --cluster-method": "value default=hierarchical choices=hierarchical,kmedoids",
+   "reference --bias-smoother": "value default=median choices=loess,median",
+   "fix --reference": "-r value",
+   "fix --bias-smoother": "value default=median choices=loess,median",
+   "segment --method": "-m value default=cbs choices=cbs,haar,hmm,hmm-germline,hmm-tumor,none",
+   "segment --purity-output": "value",
+   "call --merge": "value choices=bic,cn",
+   "call --purity-file": "value",
+   "diagram --threshold": "-t value",
+   "diagram --threshold-high": "value",
+   "diagram --threshold-low": "value",
+   "diagram --gene": "value",
+   "scatter --show-snvs": "value default=het choices=all,het,with-loh,with-somatic",
+   "purity": "command",
+   "purity --min-purity": "value default=0.1",
+   "purity --max-purity": "value default=1.0",
+   "purity --purity-step": "value default=0.01",
+   "purity --min-ploidy": "value default=1.5",
+   "purity --max-ploidy": "value default=5.0",
+   "purity --ploidy-step": "value default=0.1",
+   "purity --max-copies": "value default=8",
+   "purity --baf-weight": "value default=1.0",
+   "purity --method": "-m value default=kde choices=kde",
+   "purity --output": "-o value",
+   "purity --vcf": "-v value",
+   "purity --sample-id": "-i value",
+   "purity --normal-id": "-n value",
+   "purity --min-variant-depth": "value default=20",
+   "purity --zygosity-freq": "-z value?",
+   "import-rna --min-sample-fraction": "value default=0.5",
+   "import-rna --normalize-method": "value default=polish choices=polish,size-factors",
+   "import-rna --diploid-parx-genome": "value"
+  },
+  "notes": {
+   "batch --segment-method": "Removed the segmentation method ``flasso``.",
+   "segment --method": "Removed the segmentation method ``flasso``.",
+   "diagram --threshold": false
+  },
+  "behavior": {
+   "batch": [
+    "With ``--method hybrid``, bin sizes that are not given are calculated from the depth of the normal samples.",
+    "The copy numbers in the ``*.call.cns`` file take account of ``--male-reference`` and the sex of the sample."
+   ],
+   "call, batch": [
+    "The filters ``ci``, which ``batch`` uses, and ``sem`` merge only segments whose intervals include 0.",
+    "The columns from ``segmetrics`` are kept when segments are filtered."
+   ],
+   "call": [
+    "``--filter cn`` merges only copy-neutral segments; ``--merge cn`` merges all segments of equal copy number.",
+    "With ``--vcf``, the output has an ``nbaf`` column with the number of variants.",
+    "With ``--purity``, allele frequencies are limited to the range from 0 to 1, and copy numbers are not negative."
+   ],
+   "coverage": [
+    "Fixed the error if ``--processes`` is given without a value, present since 0.8.3."
+   ],
+   "segment, call, scatter, export theta, export nexus-ogt": [
+    "A missing allele frequency in a VCF is unknown instead of 0.",
+    "A missing genotype (``./.``) is inferred from the allele frequency, instead of being read as homozygous.",
+    "VCF files without genotypes are accepted."
+   ],
+   "segment, batch": [
+    "The ``hmm`` methods have a new implementation.",
+    "The ``haar`` method does not smooth log2 ratios, and controls the false discovery rate correctly.",
+    "The ``none`` method can divide a chromosome arm into two segments at its largest gap."
+   ],
+   "fix": [
+    "With ``--reference``, the file of antitarget coverage can be omitted.",
+    "Giving the reference as a positional argument is deprecated; use ``--reference``."
+   ],
+   "reference, batch": [
+    "If targets and antitargets indicate different sexes, the more decisive coverage of chromosome X is used, instead of the antitargets.",
+    "``--cluster`` uses hierarchical clustering by default.",
+    "The robust average of several samples converges differently, which changes a reference slightly."
+   ],
+   "batch, sex, reference, call, diagram, heatmap, genemetrics, export bed, export vcf": [
+    "The method that infers the sex of a sample is new; see :doc:`sex`."
+   ],
+   "sex": [
+    "The output reports ``Unknown`` if the sex cannot be inferred."
+   ],
+   "export vcf": [
+    "Allele-specific copy numbers and copy-neutral loss of heterozygosity are exported."
+   ]
+  }
+ },
+ "0.9.15": {
+  "arguments": {
+   "batch --no-overlap": "flag",
+   "batch --zero-coverage-floor": "value default=fixed choices=fixed,half-read",
+   "batch --intergenic-bin-scale": "value",
+   "batch --genic-regions": "value",
+   "batch --smoothing-window-fraction": "value",
+   "coverage --no-overlap": "flag",
+   "coverage --zero-coverage-floor": "value default=fixed choices=fixed,half-read",
+   "reference --smoothing-window-fraction": "value",
+   "call --thresholds": "-t value",
+   "diagram --squash-genes": "flag",
+   "diagram --no-squash-genes": "flag",
+   "purity --expected-ploidy": "value default=2.0",
+   "purity --method": "-m value default=likelihood choices=kde,likelihood"
+  },
+  "notes": {
+   "call --thresholds": "The default ``--thresholds`` apply only at a ploidy of 1.9 to 2.1; otherwise, log2 ratios are rounded to the nearest copy number.",
+   "purity --method": "The default ``--method`` is ``likelihood``, which is a new calculation; ``kde`` is a deprecated alias."
+  },
+  "behavior": {
+   "target, batch": [
+    "Overlapping and duplicate regions are merged.",
+    "Gene positions in a refFlat file are read as 0-based, instead of one base too early.",
+    "Regions from a GFF or GTF file are labeled with ``gene_name`` in preference to ``gene_id``."
+   ],
+   "autobin, batch": [
+    "Bin sizes can be calculated from bedGraph files."
+   ],
+   "reference, batch": [
+    "Bias correction of a reference uses the same smoothing window as ``fix``."
+   ],
+   "segment, batch": [
+    "Fixed overlapping segments with the method ``haar``, present since 0.9.13."
+   ],
+   "segment": [
+    "Fixed overlapping segments with ``--vcf`` and the method ``cbs``, ``haar`` or ``none``, present since 0.9.13.",
+    "Fixed segments that have the ``baf`` of another segment with these methods."
+   ],
+   "segment, call, purity, scatter, export nexus-ogt": [
+    "If no variant in a VCF is heterozygous, allele frequencies are missing."
+   ],
+   "segment, call, purity, scatter, export theta, export nexus-ogt": [
+    "``--sample-id`` and ``--normal-id`` override the ``PEDIGREE`` header of a VCF."
+   ],
+   "export theta": [
+    "If no variant in a VCF is heterozygous, the command stops with an error."
+   ],
+   "segmetrics, genemetrics, batch": [
+    "Fixed confidence intervals that differ between runs, present since 0.9.13."
+   ],
+   "batch": [
+    "Confidence intervals of segments with more than 10 bins have a correction for bias and skewness (BCa).",
+    "Segments are filtered again after the log2 ratios are centered, and ``p_ttest`` describes the resulting segments."
+   ],
+   "call, batch": [
+    "The filters ``ci``, which ``batch`` uses, and ``sem`` call a segment as neutral if its interval includes the neutral log2 ratio.",
+    "These filters do not merge homozygous deletions or copy-neutral loss of heterozygosity into other segments.",
+    "Centering also shifts the averages and intervals from ``segmetrics``.",
+    "Chromosome X of a male sample is called with the same cutoffs for a haploid and a diploid X reference.",
+    "On chromosome Y, and on chromosome X with ``--male-reference``, high log2 ratios are rounded to the nearest copy number instead of up.",
+    "With ``--diploid-parx-genome``, filters do not merge pseudoautosomal regions with the rest of chromosome X."
+   ],
+   "call": [
+    "With ``--purity``, allele frequencies are adjusted for the copy number of each segment.",
+    "The ploidy in ``--purity-file`` is used only for the tumor cells, and ``--ploidy`` for the normal cells.",
+    "``--merge bic`` merges segments with 0 copies only with each other.",
+    "``nbaf`` counts only variants with a known allele frequency, and is added up when segments are merged."
+   ],
+   "genemetrics": [
+    "The output has a ``low_probes`` column.",
+    "``--drop-low-coverage`` also applies to the statistics.",
+    "The intervals of segments on chromosome X are adjusted for the sex of the sample.",
+    "With ``--segment``, statistics are those of the gene, and those of the segment have the prefix ``segment_``."
+   ],
+   "genemetrics, breaks": [
+    "If several separate regions have the same gene name, each is reported separately."
+   ],
+   "batch, sex, reference, call, diagram, heatmap, genemetrics, export bed, export vcf": [
+    "Bins on chromosome Y without reads are not evidence of a male sample."
+   ],
+   "batch, call, export bed": [
+    "``--diploid-parx-genome`` also applies to the assigned copy numbers; see :doc:`sex`."
+   ],
+   "batch, diagram, heatmap, genemetrics": [
+    "With ``--diploid-parx-genome``, pseudoautosomal regions are not adjusted like the rest of chromosome X; see :doc:`sex`."
+   ],
+   "export vcf": [
+    "``CIPOS`` and ``CIEND`` are pairs of offsets, as the VCF specification requires, and their values are corrected.",
+    "Chromosomes with fewer than 2 expected copies are not exported as loss of heterozygosity."
+   ],
+   "reference, fix, batch": [
+    "``--bias-smoother loess`` does not remove the signal of small sets of bins."
+   ]
+  }
+ }
+}
