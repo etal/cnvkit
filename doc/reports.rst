@@ -157,6 +157,11 @@ Versions of CNVkit before 0.9.15 differ from the description above:
   the .cns file.
 - In versions 0.9.13 and 0.9.14, the segment's value was written in place of the gene's
   if a requested statistic was already a column of the .cns file.
+- In versions 0.9.9 to 0.9.12, the bin after each gene was also counted as part of it, so
+  *end*, *log2*, *depth* and *weight* were not those of the gene alone, and its number of
+  bins was one too high. In versions 0.9.7 and 0.9.8, genes after the first chromosome or,
+  with ``-s``, after the first segment, were missing or were given the values of other
+  bins.
 
 
 .. _sex:

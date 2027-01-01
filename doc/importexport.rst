@@ -233,7 +233,7 @@ LOH-aware annotators such as
 records additionally carry ``LOH`` when a copy gain or hemizygous loss is
 accompanied by complete allele loss.
 
-The ``nbaf`` values in ``.cns`` files from versions of CNVkit before 0.9.15 can be wrong; see the end of the :ref:`call` section.
+The ``nbaf`` values in ``.cns`` files from version 0.9.14 can be wrong; see the end of the :ref:`call` section.
 
 A ``.cns`` produced without ``-v`` has no allele-specific columns; in that
 case the VCF export omits ``CN1``/``CN2``/``BAF``/``BAFN`` entirely and emits
