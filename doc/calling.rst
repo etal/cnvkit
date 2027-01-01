@@ -94,6 +94,10 @@ segments that likely represent the same event:
   before copy number calling. The variance of each segment is taken from the
   ``stdev`` column (from :ref:`segmetrics` ``--stdev``) if present, or else
   estimated from the segment's weight.
+  Segments that would be called as 0 copies are merged only with each other, so
+  that a focal homozygous deletion is not averaged with its neighbors. As with the
+  ``ci`` and ``sem`` filters, the default method decides this if ``-m none`` is
+  given.
 - ``--merge cn``: Merge any adjacent segments with the same integer copy number.
   Unlike ``--filter cn`` which only merges neutral segments, this merges all
   same-CN segments (e.g. two adjacent cn=1 losses).
@@ -110,8 +114,8 @@ These options merge it with its neighbors where their values agree, or where onl
 
 The ``ci``, ``sem`` and ``bic`` options are applied before copy number calling, so "baf", "nbaf" and the allele-specific copy numbers are calculated from all heterozygous SNPs in the merged segment.
 The ``ci`` and ``sem`` filters do not merge two segments if their allele frequencies would give them different allele-specific copy numbers at the neutral copy number, i.e. in a diploid genome, if only one of them has lost heterozygosity.
-The ``bic`` merge considers neither allele frequencies nor copy numbers.
-Even in combination with ``ci`` or ``sem``, it can merge a segment with copy-neutral loss of heterozygosity into a neighbor without it, or a segment with 0 copies into a neighbor with more.
+The ``bic`` merge does not consider allele frequencies.
+Even in combination with ``ci`` or ``sem``, it can merge a segment with copy-neutral loss of heterozygosity into a neighbor without it.
 
 Filters and merges can be combined. The order of operations is:
 

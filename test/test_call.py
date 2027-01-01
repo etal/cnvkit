@@ -2181,6 +2181,46 @@ class TestCallNeutralIntervals:
         else:
             assert result["cn"].tolist() == [ploidy, 0, ploidy]
 
+    @pytest.mark.parametrize("filters", [[], ["ci"]])
+    @pytest.mark.parametrize("method", ["threshold", "clonal", "none"])
+    @pytest.mark.parametrize(
+        ("log2", "options"),
+        [(-4, {}), (-0.95, {"purity": 0.5}), (-3, {"ploidy": 3})],
+    )
+    def test_deep_deletion_is_not_merged_by_bic(self, filters, method, log2, options):
+        """BIC joins the parts of a deletion, but not the deletion and the rest."""
+        segments = _interval_segments(
+            "chr1", [0, 0, log2, log2, 0, 0], [-1, -1, -9, -9, -1, -1], [1] * 6
+        )
+        segments["stdev"] = 20.0
+        result = call.do_call(
+            segments, method=method, filters=filters, merges=["bic"], **options
+        )
+        assert result["probes"].tolist() == [20, 20, 20]
+        ploidy = options.get("ploidy", 2)
+        if method == "none":
+            assert "cn" not in result
+        else:
+            assert result["cn"].tolist() == [ploidy, 0, ploidy]
+
+    def test_bic_merges_other_copy_numbers(self):
+        """Copy numbers other than 0 do not keep segments apart in BIC."""
+        segments = _interval_segments("chr1", [0, -0.9, 0.9], [-1] * 3, [1] * 3)
+        segments["stdev"] = 20.0
+        assert len(call.do_call(segments, merges=["bic"])) == 1
+
+    @pytest.mark.parametrize(
+        ("chrom", "log2"), [("chrX", [-1.12, -1.26]), ("chrY", [0, -0.3])]
+    )
+    def test_bic_separates_pseudoautosomal_deletion(self, chrom, log2):
+        """The average of PAR1 and the rest would not be called as 0 copies."""
+        segments = _interval_segments(chrom, log2, [-9] * 2, [9] * 2)
+        segments["start"] = [10_001, 2_781_479]
+        segments["end"] = [2_781_479, 150_000_000]
+        segments["stdev"] = 20.0
+        result = call.do_call(segments, merges=["bic"], diploid_parx_genome="grch38")
+        assert result["cn"].tolist() == [0, 0]
+
     def test_deep_deletion_by_explicit_threshold(self):
         """The given cutoffs decide which segments are not merged."""
         segments = _interval_segments("chr1", [0, -0.6], [-1, -1.5], [1, 0.1])

@@ -115,11 +115,13 @@ def do_call(
         Merge strategies for over-segmented segments. Options:
         'bic' (Bayesian Information Criterion, pre-CN),
         'cn' (merge adjacent same-CN segments, post-CN).
+        With 'bic', a segment that `method` (or 'threshold', if it is 'none') calls
+        as 0 copies is merged only with others like it.
         Default: None
     thresholds : tuple of floats or ndarray, optional
         Log2 ratio thresholds for calling copy numbers when method='threshold'.
         With method='none', they only determine which segments the 'ci' and 'sem'
-        filters treat as 0 copies.
+        filters and the 'bic' merge treat as 0 copies.
         Values up to the first threshold are assigned 0 copies, up to the second
         1 copy, and so on, at any ploidy.
         Default: None. If the ploidy (`tumor_ploidy`, if given) is 1.9 to 2.1, this
@@ -186,6 +188,22 @@ def do_call(
     if thresholds is None and 1.9 <= tumor_ploidy <= 2.1:
         thresholds = DIPLOID_THRESHOLDS
 
+    def is_deep_deletion(segarr: CopyNumArray) -> ndarray:
+        """Segments called as 0 copies, which averaging with others would hide."""
+        absolutes, _ = _call_absolutes(
+            segarr.copy(),
+            "threshold" if method == "none" else method,
+            ploidy,
+            purity,
+            is_haploid_x_reference,
+            diploid_parx_genome,
+            is_sample_female,
+            thresholds,
+            tumor_ploidy,
+        )
+        mask: ndarray = np.asarray(round_half_down(absolutes)) == 0
+        return mask
+
     outarr = cnarr.copy()
     # Apply pre-CN filters that use segmetrics but not cn fields
     interval_filters = [filt for filt in PRE_CN_FILTERS if filters and filt in filters]
@@ -197,20 +215,8 @@ def do_call(
         neutral_log2 = _neutral_log2(
             outarr, is_haploid_x_reference, diploid_parx_genome, is_sample_female
         )
-        # Averaging a deep deletion with its neighbors would hide it, so it is not
-        # compared with a neutral value
-        unmerged_copies, _ = _call_absolutes(
-            outarr.copy(),
-            "threshold" if method == "none" else method,
-            ploidy,
-            purity,
-            is_haploid_x_reference,
-            diploid_parx_genome,
-            is_sample_female,
-            thresholds,
-            tumor_ploidy,
-        )
-        neutral_log2[np.asarray(round_half_down(unmerged_copies)) == 0] = np.nan
+        # A deep deletion is not compared with a neutral value, and so not merged
+        neutral_log2[is_deep_deletion(outarr)] = np.nan
         outarr = getattr(segfilters, filt)(
             outarr,
             neutral_log2=neutral_log2,
@@ -227,11 +233,17 @@ def do_call(
         )
 
     if merges:
-        # Apply pre-CN merges (operate on log2 values, no CN needed)
+        # Apply pre-CN merges (operate on log2 values)
         for merge in PRE_CN_MERGES:
             if merge in merges:
                 logging.info("Applying merge '%s'", merge)
-                outarr = getattr(segfilters, merge)(outarr)
+                levels = is_deep_deletion(outarr).astype(int)
+                if diploid_parx_genome is not None:
+                    # The log2 cutoff for 0 copies can differ in these regions from
+                    # that on the rest of the chromosome
+                    levels[outarr.parx_filter(diploid_parx_genome)] *= 2
+                    levels[outarr.pary_filter(diploid_parx_genome)] *= 2
+                outarr = getattr(segfilters, merge)(outarr, levels)
 
     # The intervals correspond to log2 before it is rescaled for purity
     is_neutral = np.zeros(len(outarr), dtype=bool)

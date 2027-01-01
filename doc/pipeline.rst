@@ -1384,6 +1384,7 @@ Versions of CNVkit before 0.9.15 differ from the description above, and running 
 - With a diploid X reference, the threshold method did not consider the sample sex, so a neutral chromosome X in a male sample was called as 0 copies if its log2 ratio was -1.1 or below.
 - The "nbaf" column also counted SNPs without a known allele frequency, and the counts of merged segments were averaged instead of added.
 - ``--filter ci`` and ``--filter sem``, and the final step of :ref:`batch`, called a segment as a gain or loss by its log2 ratio even if its interval included the neutral value. The two filters also compared the intervals with 0 on chromosome X, merged segments without an interval, and could merge a homozygous deletion or a segment with copy-neutral loss of heterozygosity into a neutral neighbor.
+- ``--merge bic`` could merge a homozygous deletion into a neighbor with more copies.
 - With ``--diploid-parx-genome``, the filters ``cn``, ``ci`` and ``sem`` could merge a pseudoautosomal region with the rest of chromosome X in a male sample, although their neutral copy numbers differ.
 
 Three further differences are described where they apply: the rescaling of BAF for purity (:ref:`baf-rescaling`), VCF files without heterozygous variants (:ref:`baf-troubleshooting`), and ``--diploid-parx-genome`` (:doc:`sex`).

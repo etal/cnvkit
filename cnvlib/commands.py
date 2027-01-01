@@ -1619,7 +1619,8 @@ P_call.add_argument(
         "cn",
     ),
     help="""Merge over-segmented adjacent segments. 'bic' uses the Bayesian
-            Information Criterion on log2 values (pre-CN). 'cn' merges any
+            Information Criterion on log2 values (pre-CN), but does not merge a
+            segment called as 0 copies with one that is not. 'cn' merges any
             adjacent segments with the same integer copy number (post-CN).""",
 )
 P_call.add_argument(

@@ -256,8 +256,10 @@ def ampdel(segarr: CopyNumArray) -> CopyNumArray:
 
 
 @require_column("probes")
-def bic(segarr: CopyNumArray) -> CopyNumArray:
+def bic(segarr: CopyNumArray, levels: NDArray[np.int_] | None = None) -> CopyNumArray:
     """Merge adjacent segments whose difference is not justified by BIC.
+
+    If `levels` are given, only segments of equal level are merged.
 
     Uses the Bayesian Information Criterion to test whether two adjacent
     same-chromosome segments are better modeled as separate or merged.
@@ -313,7 +315,9 @@ def bic(segarr: CopyNumArray) -> CopyNumArray:
         logging.warning("BIC filter: no 'stdev' or 'weight' column; skipping")
         return segarr
 
-    chrom = data["chromosome"].to_numpy()
+    boundary = _starts_new_run(data["chromosome"].to_numpy())
+    if levels is not None:
+        boundary |= _starts_new_run(levels)
 
     # --- Iterative greedy merging ---
     # Track groups of original row indices, plus stats for BIC computation
@@ -321,7 +325,8 @@ def bic(segarr: CopyNumArray) -> CopyNumArray:
     n_list = list(n)
     mu_list = list(mu)
     rss_list = list(rss)
-    chrom_list = list(chrom)
+    # Segments are merged only within a block
+    block_list = list(np.cumsum(boundary))
 
     def _delta_bic(i: int) -> float:
         """Compute delta-BIC for merging segments at positions i and i+1."""
@@ -344,11 +349,11 @@ def bic(segarr: CopyNumArray) -> CopyNumArray:
         return float(n_tot * np.log(rss_merged / rss_sep) - np.log(n_tot))
 
     while True:
-        # Find the pair with the most negative delta-BIC (same chromosome)
+        # Find the pair with the most negative delta-BIC (same block)
         best_dbic = 0.0
         best_idx = -1
         for i in range(len(n_list) - 1):
-            if chrom_list[i] != chrom_list[i + 1]:
+            if block_list[i] != block_list[i + 1]:
                 continue
             dbic = _delta_bic(i)
             if dbic < best_dbic:
@@ -374,7 +379,7 @@ def bic(segarr: CopyNumArray) -> CopyNumArray:
         del n_list[i + 1]
         del mu_list[i + 1]
         del rss_list[i + 1]
-        del chrom_list[i + 1]
+        del block_list[i + 1]
 
     # Build result by squashing each group of original rows
     result_rows = [squash_region(data.iloc[group]) for group in groups]
