@@ -225,6 +225,25 @@ Sphinx, then published to `ReadTheDocs <https://cnvkit.readthedocs.io>`_::
 When you add or change a user-facing feature, update the relevant ``doc/*.rst``
 page in the same pull request.
 
+The :doc:`cli-reference` page lists the changes to each command by version. They
+are recorded in ``doc/_ext/cli_history.json``, and ``tox -e doc`` and the test
+suite fail if an option was added, changed or removed without an entry. To add
+the entries under the version in development, run::
+
+    python doc/_ext/cli_history.py --update
+
+An added option needs nothing else. For a changed or removed option, replace the
+empty note (``""``) with a sentence for users, or with ``false`` if the change
+makes no difference to them. If the same command line gives different results,
+add a sentence by hand to the ``behavior`` part of that version, under the names
+of the commands it concerns.
+
+To rename a command and keep the old name as an alias, first rename its options in
+the ``arguments`` and ``notes`` of the earlier versions (``"old --option"`` becomes
+``"new --option"``, but the entry ``"old"`` stays). Otherwise, they are recorded as
+added. Then run ``--update`` and add a note that names the old command, as the one
+for ``genemetrics`` does.
+
 
 Pull request process
 --------------------
