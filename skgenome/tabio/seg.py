@@ -197,36 +197,36 @@ def write_seg(
 
     To put multiple samples into one SEG table, pass `dframe` and `sample_id`
     as equal-length lists of data tables and sample IDs in matching order.
+    Enumerated chromosome IDs are shared by all of the samples.
     """
     assert sample_id is not None
     if isinstance(dframe, pd.DataFrame):
-        first = dframe
-        first_sid = sample_id
-        sids = dframes = None
+        dframes = [dframe]
+        sids = [sample_id]
     else:
         assert not isinstance(sample_id, str)
-        dframes = iter(dframe)
-        sids = iter(sample_id)
-        first = next(dframes)
-        first_sid = next(sids)  # type: ignore[assignment]
+        dframes = list(dframe)
+        sids = list(sample_id)  # type: ignore[arg-type]
 
     if chrom_ids in (None, True):
-        chrom_ids = create_chrom_ids(first)  # type: ignore[assignment]
-    results = [format_seg(first, first_sid, chrom_ids)]  # type: ignore[arg-type]
-    if dframes is not None:
-        # Unpack matching lists of data and sample IDs
-        results.extend(
+        # A chromosome may be missing from some samples, so look at all of them
+        chrom_ids = create_chrom_ids(pd.concat(dframes))  # type: ignore[assignment]
+    return pd.concat(
+        [
             format_seg(subframe, sid, chrom_ids)  # type: ignore[arg-type]
-            for subframe, sid in zip_longest(dframes, sids)  # type: ignore[arg-type]
-        )
-    return pd.concat(results)
+            for subframe, sid in zip_longest(dframes, sids)
+        ]
+    )
 
 
 def format_seg(dframe: pd.DataFrame, sample_id: str, chrom_ids: bool) -> pd.DataFrame:
     """Transform `dframe` contents to match SEG format."""
     assert dframe is not None
     assert sample_id is not None
-    chroms = dframe.chromosome.replace(chrom_ids) if chrom_ids else dframe.chromosome
+    chroms = dframe.chromosome
+    if chrom_ids:
+        # Before pandas 3, Series.replace warns if every name becomes an integer
+        chroms = chroms.map(lambda chrom: chrom_ids.get(chrom, chrom))  # type: ignore[attr-defined]
     rename_cols = {"log2": "seg.mean", "start": "loc.start", "end": "loc.end"}
     # NB: in some programs the "sampleName" column is labeled "ID"
     reindex_cols = ["ID", "chrom", "loc.start", "loc.end", "seg.mean"]

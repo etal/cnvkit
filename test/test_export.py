@@ -732,6 +732,24 @@ class ExportTests(unittest.TestCase):
         seg2_rows = export.export_seg(["formats/tr95t.cns", "formats/cl_seq.cns"])
         self.assertGreater(len(seg2_rows), len(seg_rows))
 
+    def test_export_seg_chrom_ids_shared_by_samples(self):
+        """With --enumerate-chroms, each chromosome has one ID in all samples (#1216)."""
+        samples = {"s1": ["1", "3"], "s2": ["1", "2", "3"], "s3": ["2", "X"]}
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fnames = []
+            for sid, chroms in samples.items():
+                fnames.append(os.path.join(tmpdir, f"{sid}.cns"))
+                with open(fnames[-1], "w") as handle:
+                    handle.write("chromosome\tstart\tend\tgene\tlog2\tprobes\n")
+                    for chrom in chroms:
+                        handle.write(f"{chrom}\t0\t1000\t-\t0.1\t10\n")
+            for order in (fnames, fnames[::-1]):
+                names = export.export_seg(order)["chrom"]
+                ids = export.export_seg(order, chrom_ids=True)["chrom"]
+                pairs = set(zip(names, ids.astype(int), strict=True))
+                self.assertEqual(sorted(i for _name, i in pairs), [1, 2, 3, 4])
+                self.assertEqual(len({name for name, _i in pairs}), 4)
+
     def test_export_theta(self):
         """The 'export theta' command."""
         segarr = cnvlib.read("formats/tr95t.cns")
