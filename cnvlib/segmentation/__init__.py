@@ -513,10 +513,9 @@ def transfer_fields(
     # table: the HMM methods segment the whole genome in a single call (only
     # CBS/haar/none run per chromosome arm), so a single global stretch would
     # extend just the genome's very first and last segments.
-    # Address by POSITION, not index label: haar concatenates per-arm segment
-    # tables whose labels can repeat, and `.loc[label]` would broadcast the
-    # write to every row sharing that label, collapsing distinct segments to
-    # the full-arm span (#1125).
+    # Address by POSITION, not index label: `seg_pos` holds positions, and if a
+    # label were repeated, `.loc[label]` would broadcast the write to every row
+    # sharing it, collapsing distinct segments to the full-arm span (#1125).
     start_col = segments.data.columns.get_loc("start")
     end_col = segments.data.columns.get_loc("end")
     seg_chroms = segments.chromosome.to_numpy()

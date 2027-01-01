@@ -74,21 +74,21 @@ def segment_haar(
     CopyNumArray
         The CBS data table as a CNVkit object.
     """
-    # Segment each chromosome individually
-    # ENH - skip large gaps (segment chrom. arms separately)
+    # Segment each chromosome individually. `do_segmentation` passes a single arm,
+    # which CNA.by_arm() would split again, forcing a breakpoint at its largest gap.
     if variants is None:
         chrom_tables = [
-            one_chrom(subprobes, fdr_q, chrom) for chrom, subprobes in cnarr.by_arm()
+            one_chrom(subprobes, fdr_q, chrom)
+            for chrom, subprobes in cnarr.by_chromosome()
         ]
     else:
         chrom_tables = [
             one_chrom_baf(subprobes, fdr_q, chrom, variants)
-            for chrom, subprobes in cnarr.by_arm()
+            for chrom, subprobes in cnarr.by_chromosome()
         ]
-    # ignore_index: by_arm splits a chromosome into arms, and each arm's segment
-    # table starts its index at 0, so a plain concat would yield duplicate index
-    # labels. A segmentation result must carry a unique index for downstream
-    # label-based operations to behave (#1125).
+    # ignore_index: each chromosome's segment table starts its index at 0, so a
+    # plain concat would yield duplicate index labels. A segmentation result must
+    # carry a unique index for downstream label-based operations to behave (#1125).
     segarr = cnarr.as_dataframe(pd.concat(chrom_tables, ignore_index=True))
     segarr.sort_columns()
     return segarr

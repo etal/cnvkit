@@ -105,14 +105,15 @@ class SegmentationTests(unittest.TestCase):
     def test_segment_haar_no_duplicate_segments(self):
         """haar must not emit duplicate or overlapping segments (#1125).
 
-        Re-segmenting the regression fixture 9_2 with haar previously produced
-        pairs of segments sharing identical (chromosome, start, end) bounds:
-        do_segmentation splits by chromosome arm, segment_haar re-splits an arm
-        on internal gaps, and pd.concat left duplicate index labels so
-        transfer_fields' by-label endpoint stretch collapsed distinct segments
-        onto the full-arm span. Assert unique, non-overlapping intervals.
+        Segmenting several parts of the genome in one call once left duplicate
+        index labels, so that transfer_fields' by-label endpoint stretch
+        collapsed distinct segments onto the same span. Assert a unique index
+        and unique, non-overlapping intervals.
         """
         cnarr = cnvlib.read("formats/regression/p2-9_2.cnr")
+        self.assertTrue(
+            segmentation.haar.segment_haar(cnarr, 1e-4).data.index.is_unique
+        )
         segments = segmentation.do_segmentation(cnarr, "haar")
         df = segments.data
         # No two segments share the same interval.
@@ -131,26 +132,45 @@ class SegmentationTests(unittest.TestCase):
             overlap = ordered["start"] < prev_ends
             self.assertFalse(overlap.any(), f"overlapping segments on {chrom}")
 
-    def test_segment_none_keeps_arms_whole(self):
-        """'none' gives one segment per arm, even if an arm has a large gap."""
+    @staticmethod
+    def _bins_with_gaps(log2):
+        """Make 450 bins on chr1, with gaps after the first and second 150.
+
+        The first gap is a centromere of 3 Mb; the second, of 200 kb, is within
+        the second arm.
+        """
         offset = np.arange(150) * 1000
-        # A centromere of 3 Mb, then a gap of 200 kb within the second arm
         start = np.concatenate([offset, 3_150_000 + offset, 3_500_000 + offset])
-        cnarr = cnvlib.cnary.CopyNumArray.from_columns(
+        return cnvlib.cnary.CopyNumArray.from_columns(
             {
                 "chromosome": ["chr1"] * 450,
                 "start": start,
                 "end": start + 1000,
                 "gene": ["-"] * 450,
-                "log2": np.repeat([0.0, -1.0, 0.5], 150),
+                "log2": log2,
             },
             {"sample_id": "test"},
         )
+
+    def test_segment_none_keeps_arms_whole(self):
+        """'none' gives one segment per arm, even if an arm has a large gap."""
+        cnarr = self._bins_with_gaps(np.repeat([0.0, -1.0, 0.5], 150))
         segments = segmentation.do_segmentation(cnarr, "none")
         self.assertEqual(list(segments.start), [0, 3_150_000])
         self.assertEqual(list(segments.end), [150_000, 3_650_000])
         self.assertEqual(list(segments["probes"]), [150, 300])
         np.testing.assert_allclose(segments["log2"], [0, -0.25])
+
+    def test_segment_haar_ignores_gaps(self):
+        """A large gap within an arm is not a breakpoint if log2 is unchanged."""
+        cnarr = self._bins_with_gaps(np.random.default_rng(0).normal(0, 0.1, 450))
+        varr = tabio.read("formats/na12878_na12882_mix.vcf", "vcf")
+        for variants in (None, varr):
+            with self.subTest(vcf=variants is not None):
+                segments = segmentation.do_segmentation(
+                    cnarr, "haar", variants=variants
+                )
+                self.assertEqual(list(segments.start), [0, 3_150_000])
 
     @pytest.mark.slow
     def test_segment_hmm(self):
