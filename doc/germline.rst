@@ -22,9 +22,10 @@ samples:
   may be more precise; see :ref:`call_methods`. At other ploidies, both methods assign
   the nearest integer copy number.
 
-- The ``--filter`` option in :ref:`call` merges adjacent segments that do not
-  support a copy number change (see :ref:`filter_merge`); ``ci`` is the recommended
-  filter, and the example below shows the two commands it takes.
+- The ``--filter ci`` option in :ref:`call` is recommended. It calls segments as
+  copy-neutral if their confidence interval does not support a copy number change,
+  and merges them where they are adjacent (see :ref:`filter_merge`). The example
+  below shows the two commands it takes.
 
 - The ``--drop-low-coverage`` option (see :doc:`tumor`) should not be used; it
   will typically remove germline deep deletions altogether, which is not
@@ -56,9 +57,10 @@ confidence level, corresponding to ``--alpha 0.5`` in :ref:`segmetrics`. To
 filter the segments more strictly, or to use any calling option that ``batch``
 does not expose, run :ref:`segmetrics` and :ref:`call` on a case sample's
 segmented ``.cns`` file. The default ``--alpha 0.05`` yields a wider
-confidence interval, so the intervals of more segments overlap zero, and such segments
-are merged where they are adjacent. The option ``--center median`` re-centers the log2
-ratios, as ``batch`` does, but before the filter instead of after it::
+confidence interval, so more segments are called as copy-neutral, and are
+merged where they are adjacent. The option ``--center median`` re-centers the log2
+ratios before the filter, whereas ``batch`` applies the filter both before and after
+it re-centers them::
 
     cnvkit.py segmetrics results/Case1.cnr -s results/Case1.cns --ci \
         -o results/Case1.segmetrics.cns

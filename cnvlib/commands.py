@@ -1602,10 +1602,12 @@ P_call.add_argument(
         "sem",
     ),
     help="""Merge or drop segments that do not support a copy number change.
-            'ci' and 'sem' merge adjacent segments whose confidence intervals
-            overlap zero. 'cn' merges adjacent segments with copy-neutral CN
-            (expected ploidy). 'ampdel' keeps only segments with 0 copies or
-            with 5 or more.""",
+            'ci' and 'sem' call segments as copy-neutral if their confidence
+            interval includes the neutral log2 ratio, and merge them if they are
+            adjacent, except segments called as 0 copies. The log2 ratios are not
+            set to neutral. 'cn' merges adjacent segments with copy-neutral CN
+            (expected ploidy). 'ampdel' keeps only segments with 0 copies or with
+            5 or more.""",
 )
 P_call.add_argument(
     "--merge",
@@ -1617,7 +1619,8 @@ P_call.add_argument(
         "cn",
     ),
     help="""Merge over-segmented adjacent segments. 'bic' uses the Bayesian
-            Information Criterion on log2 values (pre-CN). 'cn' merges any
+            Information Criterion on log2 values (pre-CN), but does not merge a
+            segment called as 0 copies with one that is not. 'cn' merges any
             adjacent segments with the same integer copy number (post-CN).""",
 )
 P_call.add_argument(

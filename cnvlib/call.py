@@ -90,8 +90,8 @@ def do_call(
         Default: False
     is_sample_female : bool, optional
         Whether the test sample is female. Used by the 'threshold' method if the
-        reference has a diploid X chromosome, by purity rescaling, and by the 'cn'
-        filter.
+        reference has a diploid X chromosome, by purity rescaling, and by the 'ci',
+        'sem' and 'cn' filters.
         Default: False
     diploid_parx_genome : str, optional
         Reference genome name for pseudo-autosomal region handling
@@ -102,14 +102,26 @@ def do_call(
         Segment filters to apply. Options: 'ci' (confidence interval),
         'sem' (standard error), 'cn' (merge copy-neutral segments),
         'ampdel' (keep only amplifications/deletions).
+        With 'ci' and 'sem', a segment whose interval includes the log2 ratio
+        expected of its chromosome without a copy number change is assigned the
+        neutral copy number. Its log2 ratio is not changed. Adjacent segments that
+        are neutral by the same filter are merged, unless their neutral log2 ratios
+        or copy numbers differ, or their allele frequencies would give them
+        different allele-specific copy numbers. A segment that `method` (or
+        'threshold', if it is 'none') calls as 0 copies is neither merged nor
+        assigned the neutral copy number.
         Default: None
     merges : list of str, optional
         Merge strategies for over-segmented segments. Options:
         'bic' (Bayesian Information Criterion, pre-CN),
         'cn' (merge adjacent same-CN segments, post-CN).
+        With 'bic', a segment that `method` (or 'threshold', if it is 'none') calls
+        as 0 copies is merged only with others like it.
         Default: None
     thresholds : tuple of floats or ndarray, optional
         Log2 ratio thresholds for calling copy numbers when method='threshold'.
+        With method='none', they only determine which segments the 'ci' and 'sem'
+        filters and the 'bic' merge treat as 0 copies.
         Values up to the first threshold are assigned 0 copies, up to the second
         1 copy, and so on, at any ploidy.
         Default: None. If the ploidy (`tumor_ploidy`, if given) is 1.9 to 2.1, this
@@ -173,21 +185,76 @@ def do_call(
 
     if tumor_ploidy is None:
         tumor_ploidy = ploidy
+    if thresholds is None and 1.9 <= tumor_ploidy <= 2.1:
+        thresholds = DIPLOID_THRESHOLDS
+
+    def is_deep_deletion(segarr: CopyNumArray) -> ndarray:
+        """Segments called as 0 copies, which averaging with others would hide."""
+        absolutes, _ = _call_absolutes(
+            segarr.copy(),
+            "threshold" if method == "none" else method,
+            ploidy,
+            purity,
+            is_haploid_x_reference,
+            diploid_parx_genome,
+            is_sample_female,
+            thresholds,
+            tumor_ploidy,
+        )
+        mask: ndarray = np.asarray(round_half_down(absolutes)) == 0
+        return mask
 
     outarr = cnarr.copy()
-    if filters:
-        # Apply pre-CN filters that use segmetrics but not cn fields
-        for filt in PRE_CN_FILTERS:
-            if filt in filters:
-                logging.info("Applying filter '%s'", filt)
-                outarr = getattr(segfilters, filt)(outarr)
+    # Apply pre-CN filters that use segmetrics but not cn fields
+    interval_filters = [filt for filt in PRE_CN_FILTERS if filters and filt in filters]
+    for filt in interval_filters:
+        logging.info("Applying filter '%s'", filt)
+        neutral_copies = _expected_copies(
+            outarr, tumor_ploidy, diploid_parx_genome, is_sample_female
+        )
+        neutral_log2 = _neutral_log2(
+            outarr, is_haploid_x_reference, diploid_parx_genome, is_sample_female
+        )
+        # A deep deletion is not compared with a neutral value, and so not merged
+        neutral_log2[is_deep_deletion(outarr)] = np.nan
+        outarr = getattr(segfilters, filt)(
+            outarr,
+            neutral_log2=neutral_log2,
+            neutral_copies=neutral_copies.to_numpy(),
+            major_copies=_neutral_major_copies(
+                outarr,
+                neutral_copies,
+                variants,
+                purity,
+                ploidy,
+                diploid_parx_genome,
+                is_sample_female,
+            ),
+        )
 
     if merges:
-        # Apply pre-CN merges (operate on log2 values, no CN needed)
+        # Apply pre-CN merges (operate on log2 values)
         for merge in PRE_CN_MERGES:
             if merge in merges:
                 logging.info("Applying merge '%s'", merge)
-                outarr = getattr(segfilters, merge)(outarr)
+                levels = is_deep_deletion(outarr).astype(int)
+                if diploid_parx_genome is not None:
+                    # The log2 cutoff for 0 copies can differ in these regions from
+                    # that on the rest of the chromosome
+                    levels[outarr.parx_filter(diploid_parx_genome)] *= 2
+                    levels[outarr.pary_filter(diploid_parx_genome)] *= 2
+                outarr = getattr(segfilters, merge)(outarr, levels)
+
+    # The intervals correspond to log2 before it is rescaled for purity
+    is_neutral = np.zeros(len(outarr), dtype=bool)
+    for filt in interval_filters:
+        is_neutral |= segfilters.overlaps_neutral(
+            outarr,
+            filt,
+            _neutral_log2(
+                outarr, is_haploid_x_reference, diploid_parx_genome, is_sample_female
+            ),
+        )
 
     if variants is not None:
         outarr["baf"] = variants.baf_by_ranges(outarr)
@@ -213,83 +280,62 @@ def do_call(
             logging.info(
                 "Rescaling sample with purity %g, ploidy %g", purity, tumor_ploidy
             )
-        absolutes = absolute_clonal(
-            outarr,
-            ploidy,
-            purity,
-            is_haploid_x_reference,
-            diploid_parx_genome,
-            is_sample_female,
-            tumor_ploidy,
-        )
-        # Recalculate sample log2 ratios after rescaling for purity
-        outarr["log2"] = log2_ratios(
-            outarr,
-            absolutes,
-            tumor_ploidy,
-            is_haploid_x_reference,
-            diploid_parx_genome,
-        )
-        if variants is not None:
-            # Rescale b-allele frequencies for purity
-            outarr["baf"] = rescale_baf(
-                purity,
-                outarr["baf"],
-                tumor_copies=absolutes,
-                normal_copies=get_as_dframe_and_set_reference_and_expect_copies(
-                    outarr,
-                    ploidy,
-                    is_haploid_x_reference,
-                    diploid_parx_genome,
-                    is_sample_female,
-                )["expect"],
-            )
     elif method == "clonal":
-        # Estimate absolute copy numbers from the original log2 values
         logging.info("Calling copy number with clonal ploidy %g", tumor_ploidy)
-        absolutes = absolute_pure(
-            outarr, tumor_ploidy, is_haploid_x_reference, diploid_parx_genome
-        )
-
     if method == "threshold":
-        if thresholds is None and 1.9 <= tumor_ploidy <= 2.1:
-            thresholds = DIPLOID_THRESHOLDS
-        # Use either original or rescaled log2 values
         if thresholds is None:
             logging.info(
                 "Calling copy number by rounding to integers at ploidy %g; "
                 "the default thresholds are for diploid genomes",
                 tumor_ploidy,
             )
-            # The allele copy numbers split this integer, as with thresholds
-            absolutes = round_half_down(
-                absolute_pure(
-                    outarr, tumor_ploidy, is_haploid_x_reference, diploid_parx_genome
-                )
-            )
         else:
             tokens = ["%g => %d" % (thr, i) for i, thr in enumerate(thresholds)]
             logging.info("Calling copy number with thresholds: %s", ", ".join(tokens))
-            absolutes = absolute_threshold(
-                outarr,
-                tumor_ploidy,
-                thresholds,
-                is_haploid_x_reference,
-                diploid_parx_genome,
-                is_sample_female,
-            )
+    absolutes, tumor_copies = _call_absolutes(
+        outarr,
+        method,
+        ploidy,
+        purity,
+        is_haploid_x_reference,
+        diploid_parx_genome,
+        is_sample_female,
+        thresholds,
+        tumor_ploidy,
+    )
+
+    if method != "none" and is_neutral.any():
+        neutral_copies = _expected_copies(
+            outarr, tumor_ploidy, diploid_parx_genome, is_sample_female
+        )
+        neutral_cn = round_half_down(neutral_copies).to_numpy()
+        called_cn = np.asarray(round_half_down(absolutes))
+        # As in merging, a deep deletion is not neutral, however wide its interval
+        is_neutral &= called_cn > 0
+        logging.info(
+            "Calling %d segment(s) as copy-neutral by interval, not by log2 ratio",
+            (is_neutral & (called_cn != neutral_cn)).sum(),
+        )
+        absolutes = np.where(is_neutral, neutral_cn, absolutes)
+        if tumor_copies is not None:
+            tumor_copies = tumor_copies.where(~is_neutral, neutral_copies)
+
+    if purity and tumor_copies is not None and variants is not None:
+        # Rescale b-allele frequencies for purity
+        outarr["baf"] = rescale_baf(
+            purity,
+            outarr["baf"],
+            tumor_copies=tumor_copies,
+            normal_copies=_expected_copies(
+                outarr, ploidy, diploid_parx_genome, is_sample_female
+            ),
+        )
 
     if method != "none":
         outarr["cn"] = round_half_down(absolutes).astype("int")
         if "baf" in outarr:
             # Calculate major and minor allelic copy numbers (s.t. cn1 >= cn2)
-            upper_baf = ((outarr["baf"] - 0.5).abs() + 0.5).fillna(1.0).to_numpy()
-            outarr["cn1"] = (
-                (absolutes * upper_baf)
-                .round()
-                .clip((outarr["cn"] + 1) // 2, outarr["cn"])
-                .astype("int")
-            )
+            outarr["cn1"] = _major_copies(absolutes, outarr["baf"])
             outarr["cn2"] = outarr["cn"] - outarr["cn1"]
             is_null = outarr["baf"].isna() & (outarr["cn"] > 0)
             outarr[is_null, "cn1"] = np.nan
@@ -327,6 +373,138 @@ def do_call(
 
     outarr.sort_columns()
     return outarr
+
+
+def _call_absolutes(
+    segarr: CopyNumArray,
+    method: str,
+    ploidy: float,
+    purity: float | None,
+    is_haploid_x_reference: bool,
+    diploid_parx_genome: str | None,
+    is_sample_female: bool,
+    thresholds: tuple[float, ...] | ndarray | None,
+    tumor_ploidy: float,
+) -> tuple[Any, Series | None]:
+    """Copy number of each segment by the given method, without regard to intervals.
+
+    If `purity` is below 1, "log2" is rescaled in place, and the second value is the
+    tumor cells' copy number that it corresponds to, not rounded; otherwise it is
+    None. With the method 'none', only this rescaling is done. If `thresholds` is
+    None, the 'threshold' method rounds to the nearest integer.
+    """
+    tumor_copies = None
+    if purity and purity < 1.0:
+        tumor_copies = absolute_clonal(
+            segarr,
+            ploidy,
+            purity,
+            is_haploid_x_reference,
+            diploid_parx_genome,
+            is_sample_female,
+            tumor_ploidy,
+        )
+        segarr["log2"] = log2_ratios(
+            segarr,
+            tumor_copies,
+            tumor_ploidy,
+            is_haploid_x_reference,
+            diploid_parx_genome,
+        )
+    absolutes: Any = tumor_copies
+    if method == "threshold":
+        if thresholds is None:
+            # The allele copy numbers split this integer, as with thresholds
+            absolutes = round_half_down(
+                absolute_pure(
+                    segarr, tumor_ploidy, is_haploid_x_reference, diploid_parx_genome
+                )
+            )
+        else:
+            absolutes = absolute_threshold(
+                segarr,
+                tumor_ploidy,
+                thresholds,
+                is_haploid_x_reference,
+                diploid_parx_genome,
+                is_sample_female,
+            )
+    elif method == "clonal" and tumor_copies is None:
+        absolutes = absolute_pure(
+            segarr, tumor_ploidy, is_haploid_x_reference, diploid_parx_genome
+        )
+    return absolutes, tumor_copies
+
+
+def _neutral_log2(
+    cnarr: CopyNumArray,
+    is_haploid_x_reference: bool,
+    diploid_parx_genome: str | None,
+    is_sample_female: bool,
+) -> ndarray:
+    """Log2 ratio expected of each segment if its copy number is neutral.
+
+    This is 0 on the autosomes. On X it can be 1 or -1, if the sample's sex and the
+    reference differ. It does not depend on the ploidy or purity. Where no copies are
+    expected, the value is not finite.
+    """
+    df = get_as_dframe_and_set_reference_and_expect_copies(
+        cnarr, 2, is_haploid_x_reference, diploid_parx_genome, is_sample_female
+    )
+    with np.errstate(divide="ignore"):
+        ratios: ndarray = np.log2((df["expect"] / df["reference"]).to_numpy())
+    return ratios
+
+
+def _neutral_major_copies(
+    cnarr: CopyNumArray,
+    neutral_copies: Series,
+    variants: VariantArray | None,
+    purity: float | None,
+    ploidy: float,
+    diploid_parx_genome: str | None,
+    is_sample_female: bool,
+) -> ndarray | None:
+    """Major allele copy number of each segment if its total is copy-neutral.
+
+    At 2 copies, this is 2 if one allele is lost, and otherwise 1. It is NaN for
+    segments without an allele frequency. The result is None if `variants` have no
+    allele frequencies or, without `variants`, if there is no "baf" column.
+    """
+    has_baf = "baf" in cnarr if variants is None else "alt_freq" in variants
+    if not has_baf:
+        return None
+    if variants is None:
+        # From an earlier call, and already rescaled
+        baf = cnarr["baf"]
+    else:
+        baf = variants.baf_by_ranges(cnarr)
+        if purity and purity < 1.0:
+            baf = _unmix_baf(
+                purity,
+                baf,
+                0.5,
+                neutral_copies,
+                _expected_copies(cnarr, ploidy, diploid_parx_genome, is_sample_female),
+            )
+    major: ndarray = np.where(
+        baf.isna(), np.nan, _major_copies(round_half_down(neutral_copies), baf)
+    )
+    return major
+
+
+def _major_copies(absolutes: Series | ndarray, baf: Series) -> ndarray:
+    """Split total copy numbers by allele frequency; get the larger, rounded part.
+
+    A missing allele frequency is treated as the loss of one allele.
+    """
+    copies = np.asarray(absolutes)
+    total = round_half_down(copies)
+    upper_baf = ((baf - 0.5).abs() + 0.5).fillna(1.0).to_numpy()
+    major: ndarray = (
+        (copies * upper_baf).round().clip((total + 1) // 2, total).astype("int")
+    )
+    return major
 
 
 def log2_ratios(
@@ -531,14 +709,26 @@ def absolute_expect(
     according to the sample's specified chromosomal sex. These are rounded like
     the called copy numbers, to be comparable with them.
     """
+    exp_copies: Series = round_half_down(
+        _expected_copies(cnarr, ploidy, diploid_parx_genome, is_sample_female)
+    ).astype("int")
+    return exp_copies
+
+
+def _expected_copies(
+    cnarr: CopyNumArray,
+    ploidy: float,
+    diploid_parx_genome: str | None,
+    is_sample_female: bool,
+) -> Series:
+    """Like `absolute_expect`, but not rounded."""
     is_haploid_x_reference = (
         True  # the reference sex doesn't matter for the expect column calculation
     )
     df = get_as_dframe_and_set_reference_and_expect_copies(
         cnarr, ploidy, is_haploid_x_reference, diploid_parx_genome, is_sample_female
     )
-    exp_copies: Series = round_half_down(df["expect"]).astype("int")
-    return exp_copies
+    return df["expect"]
 
 
 def absolute_reference(
@@ -716,11 +906,10 @@ def rescale_baf(
     Out-of-range values are clamped to [0, 1]; a warning logs the count of
     affected segments. NaN values pass through unchanged.
     """
-    tumor_dna = purity * tumor_copies
-    total_dna = tumor_dna + (1 - purity) * normal_copies
-    share = np.where(np.round(tumor_copies) > 0, tumor_dna / total_dna, np.nan)
     # ENH: use normal_baf array if available
-    tumor_baf = (observed_baf - normal_baf * (1 - share)) / share
+    tumor_baf = _unmix_baf(
+        purity, observed_baf, normal_baf, tumor_copies, normal_copies
+    )
     # NaN comparisons yield False, so NaN segments are not counted or clamped.
     # The tolerance avoids spurious warnings for values within float noise of 0/1.
     n_bad = int(
@@ -735,3 +924,22 @@ def rescale_baf(
             purity,
         )
     return tumor_baf.clip(lower=0.0, upper=1.0)
+
+
+def _unmix_baf(
+    purity: float,
+    observed_baf: Series,
+    normal_baf: float,
+    tumor_copies: Series | float,
+    normal_copies: Series | float,
+) -> Series:
+    """Calculate `rescale_baf` without limiting the values to [0, 1].
+
+    For copy numbers that are only assumed, a value outside this range does not
+    indicate a wrong purity, and needs no warning.
+    """
+    tumor_dna = purity * tumor_copies
+    total_dna = tumor_dna + (1 - purity) * normal_copies
+    share = np.where(np.round(tumor_copies) > 0, tumor_dna / total_dna, np.nan)
+    tumor_baf: Series = (observed_baf - normal_baf * (1 - share)) / share
+    return tumor_baf

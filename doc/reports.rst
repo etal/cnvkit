@@ -331,13 +331,12 @@ Supported stats:
   logged, because their intervals are then too narrow: in simulations with normally
   distributed bins, about 50%, 70% and 88% of the nominal 95% intervals for
   segments of 2, 3 and 10 bins contain the true mean, compared with about 93% if
-  the weights match the noise of the bins. More segments then pass
-  ``call --filter ci`` as copy number changes. The same applies to
-  :ref:`genemetrics`.
+  the weights match the noise of the bins. ``call --filter ci`` then calls fewer
+  segments as copy-neutral. The same applies to :ref:`genemetrics`.
 
 - Prediction interval (``--pi``), estimated by the range between the 2.5-97.5
   percentiles of the segment's bin-level log2 ratios. The upper and lower bounds
   are output as columns ``pi_lo`` and ``pi_hi``.
 
 The ``--ci`` and ``--sem`` values obtained here can also be used in the
-:ref:`call` command for filtering segments.
+:ref:`call` command to call segments as copy-neutral and merge them.

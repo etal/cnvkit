@@ -37,11 +37,11 @@ def require_column(*colnames) -> Callable:
 
     def wrap(func):
         @functools.wraps(func)
-        def wrapped_f(segarr):
+        def wrapped_f(segarr, *args, **kwargs):
             filtname = func.__name__
             if any(c not in segarr for c in colnames):
                 raise ValueError(msg.format(filtname, *colnames))
-            result = func(segarr)
+            result = func(segarr, *args, **kwargs)
             logging.info(
                 "Filtered by '%s' from %d to %d rows",
                 filtname,
@@ -56,15 +56,19 @@ def require_column(*colnames) -> Callable:
 
 
 def squash_by_groups(
-    cnarr: CopyNumArray, levels: Series, by_arm: bool = False
+    cnarr: CopyNumArray,
+    levels: Series,
+    by_arm: bool = False,
+    major_copies: NDArray[np.float64] | None = None,
 ) -> CopyNumArray:
     """Reduce CopyNumArray rows to a single row within each run of equal values.
 
     A new segment begins wherever the level changes, the chromosome (or arm, if
-    `by_arm`) changes, or -- for allele-specific data -- cn1/cn2 changes.  Each
-    boundary is detected by *adjacency*: the chromosome or arm is compared with
-    the preceding row, and the level and cn1/cn2 with the last known value
-    before it in the same run, so only consecutive like rows are merged.  This
+    `by_arm`) changes, or -- for allele-specific data -- cn1/cn2 or the given
+    `major_copies` changes.  Each boundary is detected by *adjacency*: the
+    chromosome or arm is compared with the preceding row, and the other values
+    with the last known value before it in the same run, so only consecutive like
+    rows are merged.  This
     stays correct when the input is not sorted by genomic position -- e.g. .cns
     files from several segmenters concatenated together -- which previously
     collided under integer run-id arithmetic and merged non-contiguous bins
@@ -84,6 +88,8 @@ def squash_by_groups(
     else:
         boundary = _starts_new_run(cnarr["chromosome"].to_numpy())
     boundary |= _changed_between_known(levels.to_numpy(), boundary)
+    if major_copies is not None:
+        boundary |= _changed_between_known(major_copies, boundary)
     if "cn1" in cnarr:
         # Keep allele-specific CNAs separate
         boundary = (
@@ -250,8 +256,10 @@ def ampdel(segarr: CopyNumArray) -> CopyNumArray:
 
 
 @require_column("probes")
-def bic(segarr: CopyNumArray) -> CopyNumArray:
+def bic(segarr: CopyNumArray, levels: NDArray[np.int_] | None = None) -> CopyNumArray:
     """Merge adjacent segments whose difference is not justified by BIC.
+
+    If `levels` are given, only segments of equal level are merged.
 
     Uses the Bayesian Information Criterion to test whether two adjacent
     same-chromosome segments are better modeled as separate or merged.
@@ -307,7 +315,9 @@ def bic(segarr: CopyNumArray) -> CopyNumArray:
         logging.warning("BIC filter: no 'stdev' or 'weight' column; skipping")
         return segarr
 
-    chrom = data["chromosome"].to_numpy()
+    boundary = _starts_new_run(data["chromosome"].to_numpy())
+    if levels is not None:
+        boundary |= _starts_new_run(levels)
 
     # --- Iterative greedy merging ---
     # Track groups of original row indices, plus stats for BIC computation
@@ -315,7 +325,8 @@ def bic(segarr: CopyNumArray) -> CopyNumArray:
     n_list = list(n)
     mu_list = list(mu)
     rss_list = list(rss)
-    chrom_list = list(chrom)
+    # Segments are merged only within a block
+    block_list = list(np.cumsum(boundary))
 
     def _delta_bic(i: int) -> float:
         """Compute delta-BIC for merging segments at positions i and i+1."""
@@ -338,11 +349,11 @@ def bic(segarr: CopyNumArray) -> CopyNumArray:
         return float(n_tot * np.log(rss_merged / rss_sep) - np.log(n_tot))
 
     while True:
-        # Find the pair with the most negative delta-BIC (same chromosome)
+        # Find the pair with the most negative delta-BIC (same block)
         best_dbic = 0.0
         best_idx = -1
         for i in range(len(n_list) - 1):
-            if chrom_list[i] != chrom_list[i + 1]:
+            if block_list[i] != block_list[i + 1]:
                 continue
             dbic = _delta_bic(i)
             if dbic < best_dbic:
@@ -368,7 +379,7 @@ def bic(segarr: CopyNumArray) -> CopyNumArray:
         del n_list[i + 1]
         del mu_list[i + 1]
         del rss_list[i + 1]
-        del chrom_list[i + 1]
+        del block_list[i + 1]
 
     # Build result by squashing each group of original rows
     result_rows = [squash_region(data.iloc[group]) for group in groups]
@@ -376,27 +387,76 @@ def bic(segarr: CopyNumArray) -> CopyNumArray:
     return segarr.as_dataframe(result)
 
 
-@require_column("ci_lo", "ci_hi")
-def ci(segarr: CopyNumArray) -> CopyNumArray:
-    """Merge segments by confidence interval (overlapping 0).
+def overlaps_neutral(
+    segarr: CopyNumArray,
+    filtname: str,
+    neutral_log2: NDArray[np.float64] | float,
+) -> NDArray[np.bool_]:
+    """Boolean mask, True where a segment's interval includes the neutral log2 ratio.
 
-    Adjacent segments whose confidence intervals overlap zero are merged, and take
-    the weighted mean of their log2 ratios.
+    The interval is the one that the filter `filtname` uses: 'ci' for the columns
+    "ci_lo" and "ci_hi", or 'sem' for 1.96 standard errors around "log2" (95%).
+
+    A segment without an interval, or on a chromosome of which the sample is
+    expected to have no copies, is not neutral by this criterion.
+    """
+    if filtname == "ci":
+        low, high = segarr["ci_lo"], segarr["ci_hi"]
+    else:
+        margin = segarr["sem"] * 1.96
+        low, high = segarr["log2"] - margin, segarr["log2"] + margin
+    mask: NDArray[np.bool_] = (low.to_numpy() <= neutral_log2) & (
+        high.to_numpy() >= neutral_log2
+    )
+    return mask
+
+
+def squash_neutral(
+    segarr: CopyNumArray,
+    is_neutral: NDArray[np.bool_],
+    neutral_values: tuple[NDArray[np.float64] | float, ...],
+    major_copies: NDArray[np.float64] | None = None,
+) -> CopyNumArray:
+    """Merge adjacent neutral segments, and keep each other segment as it is.
+
+    Two adjacent losses, for example, can have distinct log2 ratios (e.g. -1.0 and
+    -0.03) and are not merged.
+
+    Neutral segments are not merged, either, where any of `neutral_values`, i.e. the
+    log2 ratio and copy number that are neutral for each segment, changes within a
+    chromosome, as it can at the pseudoautosomal regions of X.
+
+    If given, `major_copies` is the copy number of each segment's major allele, or
+    NaN if unknown. Neutral segments that differ in it are not merged.
+    """
+    is_joined = np.zeros(len(segarr), dtype=bool)
+    is_joined[1:] = is_neutral[1:] & is_neutral[:-1]
+    for values in neutral_values:
+        is_joined &= ~_starts_new_run(np.broadcast_to(values, len(segarr)))
+    levels = pd.Series(np.cumsum(~is_joined))
+    return squash_by_groups(segarr, levels, major_copies=major_copies)
+
+
+@require_column("ci_lo", "ci_hi")
+def ci(
+    segarr: CopyNumArray,
+    *,
+    neutral_log2: NDArray[np.float64] | float = 0.0,
+    neutral_copies: NDArray[np.float64] | float = 2.0,
+    major_copies: NDArray[np.float64] | None = None,
+) -> CopyNumArray:
+    """Merge segments by confidence interval (overlapping the neutral log2 ratio).
+
+    Adjacent segments whose confidence intervals include `neutral_log2` are merged,
+    and take the weighted mean of their log2 ratios. See `squash_neutral` for the
+    other parameters.
 
     Segments that are confidently non-neutral are each preserved individually,
     even if adjacent segments have the same sign.
     """
-    levels = np.zeros(len(segarr))
-    levels[segarr["ci_lo"].to_numpy() > 0] = 1
-    levels[segarr["ci_hi"].to_numpy() < 0] = -1
-    # Assign each non-neutral segment a unique level so that squash_by_groups
-    # never merges two non-neutral segments together, even if adjacent.  Without
-    # this, two adjacent losses (both level -1) would be squashed into one,
-    # losing the distinct log2 magnitudes (e.g. -1.0 and -0.03).
-    nonzero_mask = levels != 0
-    if nonzero_mask.any():
-        levels[nonzero_mask] = np.arange(1, nonzero_mask.sum() + 1)
-    return squash_by_groups(segarr, pd.Series(levels))
+    is_neutral = overlaps_neutral(segarr, "ci", neutral_log2)
+    neutral_values = (neutral_log2, neutral_copies)
+    return squash_neutral(segarr, is_neutral, neutral_values, major_copies)
 
 
 @require_column("cn")
@@ -405,6 +465,7 @@ def cn(segarr: CopyNumArray) -> CopyNumArray:
     return squash_by_groups(segarr, segarr["cn"])
 
 
+@require_column("cn")
 def cn_neutral(segarr: CopyNumArray, expected_cn: Series) -> CopyNumArray:
     """Merge adjacent segments where both have the expected (neutral) copy number.
 
@@ -414,39 +475,23 @@ def cn_neutral(segarr: CopyNumArray, expected_cn: Series) -> CopyNumArray:
     segments are each preserved individually, even if adjacent segments share
     the same CN.
     """
-    if "cn" not in segarr:
-        raise ValueError("'cn_neutral' filter requires column 'cn'")
-    is_neutral = segarr["cn"].to_numpy() == expected_cn.to_numpy()
-    # Neutral segments get level 0; each non-neutral segment gets a unique level
-    levels = pd.Series(np.zeros(len(segarr)), index=segarr.data.index)
-    nonneutral_mask = ~is_neutral
-    if nonneutral_mask.any():
-        levels[nonneutral_mask] = np.arange(1, nonneutral_mask.sum() + 1)
-    result = squash_by_groups(segarr, levels)
-    logging.info(
-        "Filtered by 'cn_neutral' from %d to %d rows", len(segarr), len(result)
-    )
-    return result
+    expected = expected_cn.to_numpy()
+    return squash_neutral(segarr, segarr["cn"].to_numpy() == expected, (expected,))
 
 
 @require_column("sem")
-def sem(segarr: CopyNumArray, zscore: float = 1.96) -> CopyNumArray:
+def sem(
+    segarr: CopyNumArray,
+    *,
+    neutral_log2: NDArray[np.float64] | float = 0.0,
+    neutral_copies: NDArray[np.float64] | float = 2.0,
+    major_copies: NDArray[np.float64] | None = None,
+) -> CopyNumArray:
     """Merge segments by Standard Error of the Mean (SEM).
 
-    Use each segment's SEM value to estimate a 95% confidence interval (via
-    `zscore`). Adjacent segments whose intervals overlap zero are merged, and take
-    the weighted mean of their log2 ratios.
-
-    Segments that are confidently non-neutral are each preserved individually,
-    even if adjacent segments have the same sign.
+    Like `ci`, but use each segment's SEM value to estimate a 95% confidence
+    interval.
     """
-    margin = segarr["sem"] * zscore
-    levels = np.zeros(len(segarr))
-    levels[segarr["log2"] - margin > 0] = 1
-    levels[segarr["log2"] + margin < 0] = -1
-    # Assign each non-neutral segment a unique level so that squash_by_groups
-    # never merges two non-neutral segments together, even if adjacent
-    nonzero_mask = levels != 0
-    if nonzero_mask.any():
-        levels[nonzero_mask] = np.arange(1, nonzero_mask.sum() + 1)
-    return squash_by_groups(segarr, pd.Series(levels))
+    is_neutral = overlaps_neutral(segarr, "sem", neutral_log2)
+    neutral_values = (neutral_log2, neutral_copies)
+    return squash_neutral(segarr, is_neutral, neutral_values, major_copies)

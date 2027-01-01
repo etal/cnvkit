@@ -640,10 +640,9 @@ def batch_run_sample(
     )
     tabio.write(seg_metrics, sample_pfx + ".cns")
 
-    # Remove likely false-positive breakpoints (the "ci" filter doesn't
-    # touch chrX, so sex args are inert here -- but pass them anyway so the
-    # call site is self-documenting and a future filter that does need them
-    # won't silently miscall chrX).
+    # Remove likely false-positive breakpoints. The "ci" filter compares chrX
+    # with the log2 ratio that is neutral for the sample's sex, and does not merge
+    # segments that the default thresholds would call as 0 copies.
     seg_call = call.do_call(
         seg_metrics,
         method="none",
@@ -652,19 +651,23 @@ def batch_run_sample(
         is_sample_female=is_sample_female,
         diploid_parx_genome=diploid_parx_genome,
     )
-    # Calculate another segment-level test p-value
-    seg_alltest = segmetrics.do_segmetrics(
-        cnarr, seg_call, location_stats=["p_ttest"], skip_low=skip_low
-    )
-    # Finally, assign absolute copy number values to each segment
-    seg_alltest.center_all("median", diploid_parx_genome=diploid_parx_genome)
+    # Assign absolute copy number values to each segment. The intervals are tested
+    # again, because centering shifts them.
+    seg_centered = seg_call.copy()
+    seg_centered.center_all("median", diploid_parx_genome=diploid_parx_genome)
     seg_final = call.do_call(
-        seg_alltest,
+        seg_centered,
         method="threshold",
+        filters=["ci"],
         is_haploid_x_reference=is_haploid_x_reference,
         is_sample_female=is_sample_female,
         diploid_parx_genome=diploid_parx_genome,
     )
+    # Finally, calculate another segment-level test p-value for the merged segments
+    seg_final = segmetrics.do_segmetrics(
+        cnarr, seg_final, location_stats=["p_ttest"], skip_low=skip_low
+    )
+    seg_final.sort_columns()
     tabio.write(seg_final, sample_pfx + ".call.cns")
 
     # Test for single-bin CNVs separately
