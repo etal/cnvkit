@@ -847,6 +847,9 @@
    "batch, diagram, heatmap, genemetrics": [
     "With ``--diploid-parx-genome``, pseudoautosomal regions are not adjusted like the rest of chromosome X; see :doc:`sex`."
    ],
+   "export seg": [
+    "With ``--enumerate-chroms``, chromosomes that are missing from the first sample are also numbered, so that no two have the same number."
+   ],
    "export vcf": [
     "``CIPOS`` and ``CIEND`` are pairs of offsets, as the VCF specification requires, and their values are corrected.",
     "Chromosomes with fewer than 2 expected copies are not exported as loss of heterozygosity."
