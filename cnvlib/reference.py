@@ -472,7 +472,8 @@ def combine_probes(
 
     if do_cluster:
         # Get extra cols, concat axis=1 here (DATAFRAME v-concat)
-        sample_ids = [core.fbase(f) for f in filenames]
+        # load_sample_block sorts the samples by name
+        sample_ids = sorted(core.fbase(f) for f in filenames)
         if len(sample_ids) != len(all_logr) - 1:
             raise ValueError(
                 f"Expected {len(all_logr) - 1} target coverage files (.cnn), "
@@ -528,8 +529,12 @@ def load_sample_block(
         All columns needed for the reference CNA object, including
         aggregate log2 and spread.
     all_logr : numpy.ndarray
-        All sample log2 ratios, as a 2D matrix (rows=bins, columns=samples),
-        to be used with do_cluster.
+        The expected log2 ratios of a flat reference, then the log2 ratios of
+        each sample in order of its name, as a 2D matrix (rows=samples,
+        columns=bins).
+    all_depths : numpy.ndarray
+        The depths of each sample, in the same order, without a row for the
+        flat reference.
     """
     # Ensures samples' target and antitarget matrix columns are in the same
     # order, so they can be concatenated.
@@ -577,8 +582,8 @@ def load_sample_block(
     is_chr_y = cnarr1.chr_y_filter(diploid_parx_genome)
     ref_flat_logr = cnarr1.expect_flat_log2(is_haploid_x, diploid_parx_genome)
     ref_edge_bias = fix.get_edge_bias(cnarr1, params.INSERT_SIZE)
-    # Pseudocount of 1 "flat" sample
     all_depths = [cnarr1["depth"] if "depth" in cnarr1 else np.exp2(cnarr1["log2"])]
+    # Pseudocount of 1 "flat" sample, in the log2 ratios only
     all_logr = [
         ref_flat_logr,
         bias_correct_logr(
@@ -766,7 +771,7 @@ def create_clusters(
 ):
     """Extract and summarize clusters of samples in logr_matrix.
 
-    1. Calculate correlation coefficients between all samples (columns).
+    1. Calculate correlation coefficients between all samples (rows).
     2. Cluster the correlation matrix.
     3. For each resulting sample cluster (down to a minimum size threshold),
        calculate the central log2 value for each bin, similar to the full pool.
@@ -779,9 +784,9 @@ def create_clusters(
     # to callers that actually request clustering.
     from . import cluster  # noqa: PLC0415
 
-    # Drop the pseudocount sample (first row is the flat-reference expectation)
+    # Drop the pseudocount sample (first row is the flat-reference expectation),
+    # which all_depths does not have
     logr_matrix = logr_matrix[1:, :]
-    all_depths = all_depths[1:, :]
     logging.info("Clustering %d samples by %s...", len(logr_matrix), method)
     match method:
         case "hierarchical":

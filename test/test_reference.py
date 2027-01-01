@@ -915,36 +915,55 @@ class ClusterTests(unittest.TestCase):
         all_indices = sorted(idx for c in clusters for idx in c)
         self.assertEqual(all_indices, list(range(10)))
 
-    def test_create_clusters_column_names(self):
-        """Test that create_clusters produces expected column names."""
+    def test_create_clusters(self):
+        """Each cluster is summarized from the log2 and depth of its own samples."""
         rng = np.random.default_rng(42)
-        n_bins = 50
-        n_samples = 6
-        # Create logr_matrix with pseudocount row + sample rows
-        logr = np.vstack(
-            [
-                np.zeros(n_bins),  # pseudocount
-                rng.standard_normal((n_samples, n_bins)),
-            ]
+        n_bins = 100
+        patterns = rng.standard_normal((2, n_bins))
+        samples = np.repeat(patterns, 5, axis=0) + rng.normal(0, 0.1, (10, n_bins))
+        # Only the log2 ratios have a row for the flat reference
+        logr = np.vstack([np.zeros(n_bins), samples])
+        depths = np.repeat([[10.0], [100.0]], 5, axis=0) * np.ones(n_bins)
+        sample_ids = [f"sample_{i}" for i in range(10)]
+        for method in ("hierarchical", "kmedoids"):
+            with self.subTest(method=method):
+                cols = reference.create_clusters(
+                    logr, depths, 3, sample_ids=sample_ids, method=method
+                )
+                self.assertEqual(
+                    set(cols),
+                    {f"{c}_{i}" for c in ("log2", "depth", "spread") for i in (1, 2)},
+                )
+                for i in (1, 2):
+                    # The pattern of a cluster tells which samples it contains
+                    group = np.abs(patterns - cols[f"log2_{i}"]).mean(axis=1).argmin()
+                    np.testing.assert_allclose(cols[f"depth_{i}"], [10, 100][group])
+
+    def test_reference_cluster(self):
+        """A single cluster of all samples has the same depths as the whole pool."""
+        names = ("male02", "male01", "female02", "female01")
+        with self.assertLogs(level="INFO") as logs:
+            ref = reference.do_reference(
+                [f"formats/{name}.targetcoverage.cnn" for name in names],
+                [f"formats/{name}.antitargetcoverage.cnn" for name in names],
+                do_cluster=True,
+                min_cluster_size=4,
+            )
+        self.assertNotIn("log2_2", ref)
+        np.testing.assert_allclose(ref["depth_1"], ref["depth"])
+        # Samples are reported in the order of the rows, not of the arguments
+        (listed,) = [m for m in logs.output if "Samples:" in m]
+        self.assertEqual(
+            [line.strip() for line in listed.splitlines()[1:]], sorted(names)
         )
-        depths = np.vstack(
-            [
-                np.zeros(n_bins),  # pseudocount
-                rng.uniform(10, 100, (n_samples, n_bins)),
-            ]
+        # The result can be used
+        cnr = fix.do_fix(
+            cnvlib.read("formats/male01.targetcoverage.cnn"),
+            cnvlib.read("formats/male01.antitargetcoverage.cnn"),
+            ref,
+            do_gc=False,
+            do_edge=False,
+            do_rmask=False,
+            do_cluster=True,
         )
-        sample_ids = [f"sample_{i}" for i in range(n_samples)]
-        cols = reference.create_clusters(
-            logr, depths, min_cluster_size=2, sample_ids=sample_ids
-        )
-        # Should have at least one cluster with log2_, depth_, spread_ columns
-        self.assertTrue(len(cols) > 0)
-        log2_keys = [k for k in cols if k.startswith("log2_")]
-        depth_keys = [k for k in cols if k.startswith("depth_")]
-        spread_keys = [k for k in cols if k.startswith("spread_")]
-        self.assertTrue(len(log2_keys) > 0)
-        self.assertEqual(len(log2_keys), len(depth_keys))
-        self.assertEqual(len(log2_keys), len(spread_keys))
-        # All column arrays should have n_bins elements
-        for val in cols.values():
-            self.assertEqual(len(val), n_bins)
+        self.assertGreater(len(cnr), 0)

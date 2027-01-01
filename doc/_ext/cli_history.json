@@ -789,7 +789,8 @@
     "Bin sizes can be calculated from bedGraph files."
    ],
    "reference, batch": [
-    "Bias correction of a reference uses the same smoothing window as ``fix``."
+    "Bias correction of a reference uses the same smoothing window as ``fix``.",
+    "Fixed the error that stopped ``--cluster``, present since 0.9.14."
    ],
    "segment, batch": [
     "Fixed overlapping segments with the method ``haar``, present since 0.9.13."
