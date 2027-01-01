@@ -1,7 +1,8 @@
 """Trivial segmentation: one segment per chromosome arm.
 
-This procedure calculates a single segment's mean and coordinates for each
-chromosome arm in the given array (splitting via CNA.by_arm()).
+`do_segmentation` divides the bins into chromosome arms and passes one arm at a
+time. The arms are not divided here, because CNA.by_arm() would split a single arm
+again at its largest gap.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ if TYPE_CHECKING:
 
 
 def segment_none(cnarr: CopyNumArray) -> CopyNumArray:
-    """Return one trivial segment per chromosome arm in the given array."""
+    """Return one trivial segment per chromosome in the given array."""
     colnames = ["chromosome", "start", "end", "log2", "gene", "probes"]
     rows = [
         (
@@ -28,8 +29,7 @@ def segment_none(cnarr: CopyNumArray) -> CopyNumArray:
             "-",
             len(arm),
         )
-        for _label, arm in cnarr.by_arm()
-        if len(arm)
+        for _chrom, arm in cnarr.by_chromosome()
     ]
     table = pd.DataFrame.from_records(rows, columns=colnames)
     segarr = cnarr.as_dataframe(table)

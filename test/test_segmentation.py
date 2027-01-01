@@ -131,6 +131,27 @@ class SegmentationTests(unittest.TestCase):
             overlap = ordered["start"] < prev_ends
             self.assertFalse(overlap.any(), f"overlapping segments on {chrom}")
 
+    def test_segment_none_keeps_arms_whole(self):
+        """'none' gives one segment per arm, even if an arm has a large gap."""
+        offset = np.arange(150) * 1000
+        # A centromere of 3 Mb, then a gap of 200 kb within the second arm
+        start = np.concatenate([offset, 3_150_000 + offset, 3_500_000 + offset])
+        cnarr = cnvlib.cnary.CopyNumArray.from_columns(
+            {
+                "chromosome": ["chr1"] * 450,
+                "start": start,
+                "end": start + 1000,
+                "gene": ["-"] * 450,
+                "log2": np.repeat([0.0, -1.0, 0.5], 150),
+            },
+            {"sample_id": "test"},
+        )
+        segments = segmentation.do_segmentation(cnarr, "none")
+        self.assertEqual(list(segments.start), [0, 3_150_000])
+        self.assertEqual(list(segments.end), [150_000, 3_650_000])
+        self.assertEqual(list(segments["probes"]), [150, 300])
+        np.testing.assert_allclose(segments["log2"], [0, -0.25])
+
     @pytest.mark.slow
     def test_segment_hmm(self):
         """The 'segment' command with HMM methods."""

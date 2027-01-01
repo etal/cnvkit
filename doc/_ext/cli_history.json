@@ -736,8 +736,7 @@
    ],
    "segment, batch": [
     "The ``hmm`` methods have a new implementation.",
-    "The ``haar`` method does not smooth log2 ratios, and controls the false discovery rate correctly.",
-    "The ``none`` method can divide a chromosome arm into two segments at its largest gap."
+    "The ``haar`` method does not smooth log2 ratios, and controls the false discovery rate correctly."
    ],
    "fix": [
     "With ``--reference``, the file of antitarget coverage can be omitted.",
@@ -793,7 +792,8 @@
     "Fixed the error that stopped ``--cluster``, present since 0.9.14."
    ],
    "segment, batch": [
-    "Fixed overlapping segments with the method ``haar``, present since 0.9.13."
+    "Fixed overlapping segments with the method ``haar``, present since 0.9.13.",
+    "Fixed the method ``none``, which divided chromosome arms at their largest gap since 0.9.14."
    ],
    "segment": [
     "Fixed overlapping segments with ``--vcf`` and the method ``cbs``, ``haar`` or ``none``, present since 0.9.13.",
