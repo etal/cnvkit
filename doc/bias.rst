@@ -83,10 +83,10 @@ A reference and a sample that were corrected with different windows do not cance
    The default window of ``fix`` depends on the number of bins, instead of being 0.1.
 
 .. versionchanged:: 0.9.15
-   ``reference`` has the same default window as ``fix``. Use ``fix --smoothing-window-fraction 0.1`` with a reference from an earlier version.
+   ``reference`` has the same default window as ``fix``. Rebuild a reference from an earlier version, or use ``fix --smoothing-window-fraction 0.1`` with it.
 
 .. versionchanged:: 0.9.15
-   The correction does not remove the signal of small sets of bins. Previously, this could occur in sets of 2 bins or, with ``--bias-smoother loess``, of up to a few hundred.
+   The correction does not remove the signal of small sets of bins. Previously, this could occur in sets of 2 bins or, with ``--bias-smoother loess``, of up to a few hundred. Recalculate such results, including the reference.
 
 
 GC content
