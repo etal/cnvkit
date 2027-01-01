@@ -793,6 +793,7 @@
    ],
    "segment, batch": [
     "Fixed overlapping segments with the method ``haar``, present since 0.9.13.",
+    "The ``haar`` method does not force a breakpoint at the largest gap in each chromosome arm.",
     "Fixed the method ``none``, which divided chromosome arms at their largest gap since 0.9.14."
    ],
    "segment": [
