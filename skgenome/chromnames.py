@@ -80,7 +80,7 @@ def _to_roman(n: int) -> str:
 _VALID_ROMAN_NUMERALS = frozenset(_to_roman(i) for i in range(1, 50))
 
 
-def _strip_chr_prefix(name: str) -> str:
+def strip_chr_prefix(name: str) -> str:
     """Return *name* with a leading 'chr' or 'Chr' removed, if present."""
     return name.removeprefix("chr").removeprefix("Chr")
 
@@ -96,7 +96,7 @@ def is_roman_numeral_chrom(name: str) -> bool:
     Only valid Roman numerals up to L (50) are accepted; invalid forms
     such as ``IIII`` or ``VV`` return False.
     """
-    stripped = _strip_chr_prefix(name)
+    stripped = strip_chr_prefix(name)
     return stripped in _VALID_ROMAN_NUMERALS
 
 
@@ -122,7 +122,7 @@ def looks_like_roman_numeral_genome(names: Iterable[str]) -> bool:
     roman_names = [n for n in names if is_roman_numeral_chrom(n)]
     if len(roman_names) < 3:
         return False
-    return any(len(_strip_chr_prefix(n)) > 1 for n in roman_names)
+    return any(len(strip_chr_prefix(n)) > 1 for n in roman_names)
 
 
 def infer_sex_chrom_labels(

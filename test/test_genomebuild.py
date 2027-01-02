@@ -27,6 +27,16 @@ class GenomeBuildTests(unittest.TestCase):
                 start, end = build.par_regions[key]
                 self.assertLess(start, end, f"{build.name}/{key} bad coords")
 
+    def test_centromeres_complete(self):
+        chroms = {*map(str, range(1, 23)), "X", "Y"}
+        for build in (GRCH37, GRCH38):
+            self.assertEqual(set(build.centromeres), chroms, build.name)
+        # Builds differ, and a name may have the prefix "chr"
+        self.assertEqual(GRCH37.centromere("chr6"), 60330166)
+        self.assertEqual(GRCH38.centromere("6"), 59191911)
+        self.assertIsNone(GRCH38.centromere("chrM"))
+        self.assertIsNone(GRCH38.centromere("chr6_GL000250v2_alt"))
+
     def test_get_genome_build_case_insensitive(self):
         self.assertIs(get_genome_build("GRCh38"), GRCH38)
         self.assertIs(get_genome_build("grch38"), GRCH38)

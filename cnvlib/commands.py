@@ -37,6 +37,7 @@ import pandas as pd
 
 from skgenome import GenomicArray as _GA
 from skgenome import tabio
+from skgenome.genomebuild import BUILDS_BY_NAME
 from skgenome.rangelabel import to_label
 
 from . import (
@@ -107,6 +108,18 @@ def add_diploid_parx_genome(P: argparse._ActionsContainer) -> None:
         "--diploid-parx-genome",
         type=str,
         help="Considers the given human genome's PAR of chromosome X as autosomal. Example: 'grch38' (or the UCSC name 'hg38')",
+    )
+
+
+def add_centromere_genome(P: argparse._ActionsContainer) -> None:
+    P.add_argument(
+        "--centromere-genome",
+        type=str.lower,
+        choices=sorted(BUILDS_BY_NAME),
+        help="""Divide chromosomes into arms at the centromeres of this human genome
+            build, which must be the build that the bins come from. Without this
+            option, and for chromosomes without a known centromere, arms are divided
+            at the largest gap between bins.""",
     )
 
 
@@ -450,6 +463,7 @@ def _cmd_batch(args: argparse.Namespace) -> None:
                     reuse_coverage=core.fbase(bam) in reusable_sids,
                     no_overlap=args.no_overlap,
                     zero_coverage_floor=args.zero_coverage_floor,
+                    centromere_genome=args.centromere_genome,
                 )
                 futures.append((bam, future))
             # Wait for all tasks to complete and raise any exceptions
@@ -535,6 +549,7 @@ P_batch.add_argument(
             to specify a non-default R installation. [Default: %(default)s]""",
 )
 add_diploid_parx_genome(P_batch)
+add_centromere_genome(P_batch)
 
 
 # Reference-building options
@@ -1364,6 +1379,7 @@ def _cmd_segment(args: argparse.Namespace) -> None:
         rscript_path=args.rscript_path,
         processes=args.processes,
         smooth_cbs=args.smooth_cbs,
+        centromere_genome=args.centromere_genome,
     )
 
     if args.dataframe:
@@ -1468,6 +1484,7 @@ P_segment.add_argument(
             methods estimate purity and ploidy.""",
 )
 add_diploid_parx_genome(P_segment)
+add_centromere_genome(P_segment)
 
 P_segment_vcf = P_segment.add_argument_group(
     "To additionally segment SNP b-allele frequencies"

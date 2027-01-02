@@ -358,6 +358,63 @@ class GaryTests(unittest.TestCase):
         self.assertEqual(tuple(self.ex_cnr["log2"].to_numpy()[:10]), orig_cvg)
 
 
+class ByArmTests(unittest.TestCase):
+    """Division of chromosomes into arms."""
+
+    @staticmethod
+    def _bins(chrom, *blocks, genome="grch37"):
+        """Make contiguous 1 kb bins from (start, number of bins) blocks."""
+        starts = np.concatenate([s + np.arange(n) * 1000 for s, n in blocks])
+        return GA.from_columns(
+            {
+                "chromosome": [chrom] * len(starts),
+                "start": starts,
+                "end": starts + 1000,
+            },
+            {"centromere_genome": genome} if genome else None,
+        )
+
+    def test_known_centromere_outranks_larger_gap(self):
+        # Gaps of 45 Mb on 6p and of 7 Mb at the centromere
+        blocks = [(10_000_000, 200), (55_000_000, 200), (62_000_000, 200)]
+        for chrom in ("chr6", "6"):
+            arms = [len(arm) for _c, arm in self._bins(chrom, *blocks).by_arm()]
+            self.assertEqual(arms, [400, 200])
+        inferred = self._bins("chr6", *blocks, genome=None).by_arm()
+        self.assertEqual([len(arm) for _c, arm in inferred], [200, 400])
+
+    def test_known_centromere_needs_no_gap(self):
+        # Bins that cover the centromere models of GRCh38
+        garr = self._bins("chr6", (59_091_000, 200), genome="hg38")
+        arms = [arm for _c, arm in garr.by_arm()]
+        self.assertEqual([len(arm) for arm in arms], [101, 99])
+        self.assertEqual(
+            pd.concat([arm.data for arm in arms]).index.tolist(), list(range(200))
+        )
+
+    def test_single_arm_is_not_divided_again(self):
+        garr = self._bins("chr6", (70_000_000, 200), (90_000_000, 200))
+        self.assertEqual(len(list(garr.by_arm())), 1)
+
+    def test_small_arm_stays_with_the_other(self):
+        for n_bins, n_arms in ((9, 1), (10, 2)):
+            with self.subTest(n_bins=n_bins):
+                # A larger gap on 21q does not replace the centromere
+                garr = self._bins(
+                    "chr21", (9_500_000, n_bins), (15_000_000, 200), (40_000_000, 200)
+                )
+                self.assertEqual(len(list(garr.by_arm())), n_arms)
+
+    def test_unknown_chromosome_uses_largest_gap(self):
+        garr = self._bins("scaffold_1", (0, 200), (5_000_000, 100))
+        self.assertEqual([len(arm) for _c, arm in garr.by_arm()], [200, 100])
+
+    def test_empty_and_single_bin(self):
+        garr = self._bins("chr6", (0, 1))
+        self.assertEqual([len(arm) for _c, arm in garr.by_arm()], [1])
+        self.assertEqual(list(garr[[False]].by_arm()), [])
+
+
 class IntervalTests(unittest.TestCase):
     """Interval arithmetic tests."""
 

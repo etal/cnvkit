@@ -655,6 +655,15 @@ class BatchTests(unittest.TestCase):
                 "is_sample_female explicitly so batch -x is honored.",
             )
 
+    def test_centromere_genome_reaches_do_segmentation(self):
+        """``batch`` and ``segment`` must pass on ``--centromere-genome``."""
+        calls = ast_submit_calls(commands._cmd_batch, "batch_run_sample")
+        calls += ast_calls_to(batch.batch_run_sample, "do_segmentation", "segmentation")
+        calls += ast_calls_to(commands._cmd_segment, "do_segmentation", "segmentation")
+        self.assertEqual(len(calls), 3)
+        for invocation in calls:
+            self.assertIn("centromere_genome", {kw.arg for kw in invocation.keywords})
+
     def test_batch_run_sample_passes_bias_smoother_to_do_fix(self):
         """``batch_run_sample`` must forward its ``bias_smoother`` argument
         to every ``fix.do_fix`` invocation it makes (#1028).
