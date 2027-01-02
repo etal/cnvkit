@@ -13,6 +13,7 @@ import pandas as pd
 
 from skgenome import tabio
 from skgenome.combiners import join_strings
+from skgenome.genomebuild import get_genome_build
 from skgenome.intersect import iter_slices
 
 from .. import core, parallel, params, smoothing
@@ -53,6 +54,7 @@ def do_segmentation(
     rscript_path: str = "Rscript",
     processes: int = 1,
     smooth_cbs: bool = False,
+    centromere_genome: str | None = None,
 ) -> CNA | tuple[CNA, str]:
     """Infer copy number segments from the given coverage table.
 
@@ -93,6 +95,11 @@ def do_segmentation(
         Number of parallel processes to use. Default is 1.
     smooth_cbs : bool, optional
         Apply smoothing to CBS segmentation results. Default is False.
+    centromere_genome : str, optional
+        Genome build of the bins, as registered in `skgenome.genomebuild` (e.g.,
+        'grch38'), to divide chromosomes into arms at its centromeres. If None,
+        or for chromosomes without a known centromere, arms are divided at the
+        largest gap between bins.
 
     Returns
     -------
@@ -109,6 +116,8 @@ def do_segmentation(
         If method is not one of the supported segmentation methods, or if an
         HMM method is given a smoothing window width that is below 2 bins or
         not finite.
+    KeyError
+        If centromere_genome is not a registered genome build.
     """
     if method not in SEGMENT_METHODS:
         raise ValueError(
@@ -127,6 +136,21 @@ def do_segmentation(
             f"got {threshold!r}. A significance level applies only to: "
             + ", ".join(DEFAULT_SIGNIFICANCE_THRESHOLDS)
         )
+
+    if centromere_genome is not None:
+        build = get_genome_build(centromere_genome)
+        # Every later split into arms reads the build from the metadata. Wrap the
+        # table again to leave the metadata of the caller's array unchanged.
+        cnarr = cnarr.as_dataframe(cnarr.data)
+        cnarr.meta["centromere_genome"] = build.name
+        if len(cnarr) and not any(
+            build.centromere(str(chrom)) for chrom in cnarr.chromosome.unique()
+        ):
+            logging.warning(
+                "No chromosome in the input has a known centromere in %s; "
+                "dividing chromosomes at their largest gap instead",
+                centromere_genome,
+            )
 
     # Handle empty input (e.g., CNR file with only header row)
     if not len(cnarr):
@@ -172,8 +196,6 @@ def do_segmentation(
     # decode and parameter estimation), so they run on the full array rather
     # than per chromosome arm in parallel.
     if method in _HMM_METHODS:
-        # ENH segment p/q arms separately
-        # -> assign separate identifiers via chrom name suffix?
         cna = _do_segmentation(
             cnarr,
             method,

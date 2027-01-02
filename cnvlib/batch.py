@@ -530,6 +530,7 @@ def batch_run_sample(
     reuse_coverage: bool = False,
     no_overlap: bool = False,
     zero_coverage_floor: str = "fixed",
+    centromere_genome: str | None = None,
 ) -> None:
     """Run the pipeline on one sample (BAM or bedGraph file).
 
@@ -550,6 +551,10 @@ def batch_run_sample(
     ``zero_coverage_floor`` selects the log2 value recorded for a bin that no
     read overlaps in this sample's (anti)target coverage; see
     ``--zero-coverage-floor`` on the ``coverage`` subcommand.
+
+    ``centromere_genome`` names the genome build whose centromeres divide the
+    chromosomes into arms; see ``--centromere-genome`` on the ``segment``
+    subcommand.
     """
     # ENH - return probes, segments (cnarr, segarr)
     logging.info("Running the CNVkit pipeline on %s ...", sample_fname)
@@ -628,6 +633,7 @@ def batch_run_sample(
         rscript_path=rscript_path,
         skip_low=skip_low,
         processes=processes,
+        centromere_genome=centromere_genome,
     )
 
     logging.info("Post-processing %s.cns ...", sample_pfx)

@@ -17,6 +17,7 @@ from .chromnames import (
 )
 from .chromsort import sorter_chrom
 from .cut import cut
+from .genomebuild import get_genome_build
 from .intersect import (
     Numeric,
     by_ranges,
@@ -38,6 +39,11 @@ if TYPE_CHECKING:
     from cnvlib.cnary import CopyNumArray
 
 _BF_COLS = ("chromosome", "start", "end")
+
+# Fewest bins on each side of a known centromere for `by_arm` to split there.
+# Smaller arms, such as the few bins that map to 21p, would become segments with
+# unreliable log2 ratios.
+MIN_KNOWN_ARM_BINS = 10
 
 
 class GenomicArray:
@@ -352,13 +358,32 @@ class GenomicArray:
     def by_arm(
         self, min_gap_size: int | float = 1e5, min_arm_bins: int = 50
     ) -> Iterator[tuple[str, Self]]:
-        """Iterate over bins grouped by chromosome arm (inferred)."""
-        # ENH:
-        # - Accept GArray of actual centromere regions as input
-        #   -> find largest gap (any size) within cmere region, split there
-        # - Cache centromere locations once found
+        """Iterate over bins grouped by chromosome arm.
+
+        If ``self.meta["centromere_genome"]`` names a genome build that has a
+        centromere position for the chromosome, split there, unless either side
+        has fewer than `MIN_KNOWN_ARM_BINS` bins. An array that holds a single arm
+        is then not split again. Otherwise, infer the centromere: split at the
+        largest gap between bins, subject to `min_gap_size` and `min_arm_bins`.
+
+        The build is read from the metadata, rather than given as an argument, so
+        that all calls on an array and its subsets agree on the arms.
+        """
+        build_name = self.meta.get("centromere_genome")
+        build = get_genome_build(build_name) if build_name else None
         self.data.chromosome = self.data.chromosome.astype(str)
         for chrom, subtable in self.data.groupby("chromosome", sort=False):
+            centromere = build.centromere(chrom) if build else None
+            if centromere is not None:
+                is_p_arm = subtable.start.to_numpy() < centromere
+                n_p_arm = np.count_nonzero(is_p_arm)
+                if min(n_p_arm, len(subtable) - n_p_arm) >= MIN_KNOWN_ARM_BINS:
+                    yield chrom, self.as_dataframe(subtable[is_p_arm])
+                    yield chrom, self.as_dataframe(subtable[~is_p_arm])
+                else:
+                    yield chrom, self.as_dataframe(subtable)
+                continue
+
             margin = max(min_arm_bins, round(0.1 * len(subtable)))
             if len(subtable) > 2 * margin + 1:
                 # Found a candidate centromere

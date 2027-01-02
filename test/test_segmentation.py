@@ -55,6 +55,7 @@ from cnvlib import (
 )
 from skgenome import GenomicArray as GA
 from skgenome import tabio
+from skgenome.genomebuild import get_genome_build
 
 
 class SegmentationTests(unittest.TestCase):
@@ -151,6 +152,38 @@ class SegmentationTests(unittest.TestCase):
         self.assertEqual(list(segments.end), [150_000, 3_650_000])
         self.assertEqual(list(segments["probes"]), [150, 300])
         np.testing.assert_allclose(segments["log2"], [0, -0.25])
+
+    def test_centromere_genome(self):
+        """With a known genome, no segment spans the centromere of chromosome 6.
+
+        In this sample, the largest gap on chromosome 6 is at the HLA genes.
+        """
+        centromere = get_genome_build("hg19").centromere("chr6")
+        cnarr = cnvlib.read("formats/p2-20_1.cnr")
+        meta = cnarr.meta.copy()
+        for method in ("none", "haar", "hmm-germline"):
+            with self.subTest(method=method):
+                n_spanning = []
+                for genome in (None, "hg19"):
+                    chr6 = segmentation.do_segmentation(
+                        cnarr, method, centromere_genome=genome
+                    ).data.query("chromosome == 'chr6'")
+                    spans = (chr6.start < centromere) & (chr6.end > centromere)
+                    n_spanning.append(int(spans.sum()))
+                self.assertEqual(n_spanning[1], 0)
+                if method == "none":
+                    self.assertEqual(n_spanning[0], 1)
+        self.assertEqual(cnarr.meta, meta)
+
+    def test_centromere_genome_invalid(self):
+        cnarr = cnvlib.read("formats/p2-20_1.cnr")
+        with self.assertRaises(KeyError):
+            segmentation.do_segmentation(cnarr, "none", centromere_genome="mm10")
+        renamed = cnarr.copy()
+        renamed["chromosome"] = "scaffold_" + renamed["chromosome"]
+        with self.assertLogs(level="WARNING") as logs:
+            segmentation.do_segmentation(renamed, "none", centromere_genome="hg19")
+        self.assertIn("known centromere", "".join(logs.output))
 
     @pytest.mark.slow
     def test_segment_hmm(self):

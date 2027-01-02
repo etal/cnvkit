@@ -955,7 +955,21 @@ Infer discrete copy number segments from the given coverage table::
     cnvkit.py segment Sample.cnr -o Sample.cns
 
 The ``cbs``, ``haar`` and ``none`` methods segment each chromosome arm independently, and can process the arms in parallel with the ``-p`` option, similar to ``batch``.
-The HMM methods fit one model to the whole genome, in a single process.
+The HMM methods fit one model to the whole genome, in a single process, but their segments do not span two arms either.
+
+By default, each chromosome is divided into arms at a gap between bins: the largest one that leaves at least 50 bins and a tenth of the chromosome's bins on each side, provided that it is at least 100 kb.
+This gap is usually, but not always, the centromere.
+In targeted sequencing, for example, a larger gap can occur elsewhere, and GRCh38 contains modeled sequence in place of the centromere gaps.
+If a chromosome is not divided at the centromere, and one of its arms is gained or lost, a segment can end some distance from the centromere, so that :ref:`call` assigns the copy number of the wrong arm to genes near the centromere.
+
+If the sample is human, chromosomes can instead be divided at the known centromeres by giving the genome build of the bins::
+
+    cnvkit.py segment Sample.cnr --centromere-genome hg38 -o Sample.cns
+
+The accepted builds are ``hg19`` (``grch37``) and ``hg38`` (``grch38``), and chromosome names may have the prefix "chr" or not.
+A chromosome with fewer than 10 bins on one side of the centromere is not divided.
+The build is not checked against the bins, so giving the wrong build divides chromosomes at the wrong positions.
+The ``batch`` command has the same option.
 
 The option ``--threshold``/``-t`` adjusts the sensitivity of the segmentation
 method, and its meaning depends on the method:

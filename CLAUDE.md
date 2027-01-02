@@ -71,7 +71,7 @@ flags most often here):
   - `gary.py` - GenomicArray class for genomic interval data (wraps pandas DataFrame)
   - `tabio/` - File I/O for BED, GFF, VCF, SEG, Picard, CNVkit formats (.cnn/.cnr/.cns), bedGraph
   - `chromnames.py` - Chromosome-name classification (autosome/sex/mito/alt-contig detection, arabic + Roman numerals, X/Y label inference)
-  - `genomebuild.py` - Reference assembly metadata (PAR coordinates) as `GenomeBuild` value objects, with `get_genome_build()` lookup
+  - `genomebuild.py` - Reference assembly metadata (PAR coordinates, centromere positions) as `GenomeBuild` value objects, with `get_genome_build()` lookup
   - `chromsort.py` - Chromosome-name sort keys
 
 GenomicArray uses `typing.Self` (PEP 673) so that methods like `.copy()`, `.concat()`, and `.as_dataframe()` preserve the subclass type through type checking.
